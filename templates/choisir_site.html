@@ -20,6 +20,7 @@
 
     {# ── TUILES DE SITES ── #}
     <form method="POST" action="/choisir-site">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="next" value="{{ request.args.get('next', '/') }}">
 
       <div class="row g-3 mb-4">

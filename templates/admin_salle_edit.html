@@ -61,6 +61,7 @@
                     <div class="section-title"><i class="bi bi-pencil-square text-primary me-2"></i>Informations générales</div>
 
                     <form method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="action" value="update_infos">
 
                         <div class="mb-3">
@@ -281,6 +282,7 @@
                     <div class="d-flex gap-2 flex-wrap">
                         <form method="POST" action="/admin/salle/{{ nom_salle }}/toggle"
                               onsubmit="return confirm('{{ 'Réactiver' if not salle.actif else 'Désactiver (masquer)' }} la salle {{ nom_salle }} ?')">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="btn rounded-pill fw-bold {{ 'btn-outline-success' if not salle.actif else 'btn-outline-secondary' }}">
                                 {% if salle.actif %}
                                     <i class="bi bi-eye-slash me-1"></i> Désactiver (masquer)
@@ -292,6 +294,7 @@
 
                         <form method="POST" action="/admin/salle/{{ nom_salle }}/supprimer"
                               onsubmit="return confirm('⚠️ Supprimer DÉFINITIVEMENT la salle {{ nom_salle }} ? Toutes ses photos seront perdues. Cette action est irréversible.')">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="btn btn-danger rounded-pill fw-bold">
                                 <i class="bi bi-trash me-1"></i> Supprimer définitivement
                             </button>
@@ -315,6 +318,7 @@
 
                     {# ── Zone d'upload ── #}
                     <form method="POST" action="/admin/salle/{{ nom_salle }}/photo/upload" enctype="multipart/form-data" id="uploadForm">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <div class="upload-zone mb-3" id="uploadZone" onclick="document.getElementById('fileInput').click()">
                             <input type="file" id="fileInput" name="photos" multiple accept="image/png,image/jpeg,image/gif,image/webp" onchange="previewFiles(this)">
                             <i class="bi bi-cloud-arrow-up h2 text-primary mb-2 d-block"></i>
@@ -347,6 +351,7 @@
                                      loading="lazy">
                                 <div class="photo-actions">
                                     <form method="POST" action="/admin/salle/{{ nom_salle }}/photo/{{ photo.id }}/edit" class="mb-2">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                         <input type="text" class="form-control form-control-sm rounded-3 mb-1"
                                                name="legende" value="{{ photo.legende }}"
                                                placeholder="Légende..." maxlength="200">
@@ -360,6 +365,7 @@
                                     </form>
                                     <form method="POST" action="/admin/salle/{{ nom_salle }}/photo/{{ photo.id }}/delete"
                                           onsubmit="return confirm('Supprimer cette photo définitivement ?')">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                         <button type="submit" class="btn btn-sm btn-outline-danger rounded-3 w-100">
                                             <i class="bi bi-trash"></i> Supprimer
                                         </button>

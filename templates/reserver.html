@@ -207,6 +207,7 @@
 
         {# ── FORMULAIRE ── #}
         <form method="POST" action="/reserver/{{ nom_salle }}" id="formReservation">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="heure_debut" id="inputHeureDebut">
             <input type="hidden" name="heure_fin"   id="inputHeureFin">
             <input type="hidden" name="date"         id="inputDate" value="{{ date_defaut }}">

@@ -1129,6 +1129,7 @@ document.documentElement.setAttribute('data-bs-theme', 'dark');
                 </span>
                 {% if current_user.is_super_admin() %}
                 <form method="POST" action="/choisir-site" style="margin:0;padding:0;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="site_id" value="all">
                     <input type="hidden" name="next" value="/admin">
                     <button type="submit" style="background:none;border:none;padding:0;font-size:0.7rem;color:var(--adm-muted);cursor:pointer;text-decoration:underline;">Tout voir</button>
@@ -1297,6 +1298,7 @@ document.documentElement.setAttribute('data-bs-theme', 'dark');
                     <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
                         <span class="adm-badge en-cours"><i class="bi bi-broadcast me-1"></i>Live</span>
                         <form action="/admin/annuler_reservation/{{ r.id }}" method="POST" onsubmit="return confirm('Annuler cette réservation en cours ?')">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button class="adm-btn danger" style="padding:4px 10px; font-size:0.72rem;">
                                 <i class="bi bi-x-lg"></i> Forcer annulation
                             </button>
@@ -1345,6 +1347,7 @@ document.documentElement.setAttribute('data-bs-theme', 'dark');
                         </div>
                     </div>
                     <form action="/admin/annuler_reservation/{{ r.id }}" method="POST" onsubmit="return confirm('Annuler cette réservation ?')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button class="adm-btn" style="padding:4px 8px; font-size:0.72rem; color:var(--adm-danger); border-color:rgba(220,38,38,0.4);" title="Annuler">
                             <i class="bi bi-x-lg"></i>
                         </button>
@@ -1370,6 +1373,7 @@ document.documentElement.setAttribute('data-bs-theme', 'dark');
         </div>
         <div class="adm-card-body">
             <form action="/admin/reserver_manuel" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="adm-form-grid">
                     <div>
                         <label class="adm-form-label">Salle *</label>
@@ -2055,6 +2059,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                 </button>
                 <form action="/admin/supprimer_signalement/{{ sig.salle }}/{{ sig.id }}" method="POST"
                       onsubmit="return confirm('Supprimer ce signalement ?')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button class="adm-btn danger" title="Supprimer">
                         <i class="bi bi-trash"></i>
                     </button>
@@ -2093,6 +2098,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                     <div class="row g-2 mb-2">
                         <div class="col-md-4">
                             <form id="formSigStatut" method="POST">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <label class="adm-form-label">Statut</label>
                                 <select name="statut" class="adm-form-ctrl" id="sigStatutSelect">
                                     <option value="nouveau">🔔 Nouveau</option>
@@ -2108,6 +2114,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                         </div>
                         <div class="col-md-4">
                             <form id="formSigPriorite" method="POST">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <label class="adm-form-label">Priorité</label>
                                 <select name="priorite" class="adm-form-ctrl" id="sigPrioriteSelect">
                                     <option value="basse">🟢 Basse</option>
@@ -2122,6 +2129,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                         </div>
                         <div class="col-md-4">
                             <form id="formSigAffecter" method="POST">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <label class="adm-form-label">Affecté à</label>
                                 <select name="admin_username" class="adm-form-ctrl" id="sigAffecterSelect">
                                     <option value="">— Non affecté —</option>
@@ -2141,6 +2149,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                     <h6 class="fw-bold small mb-2"><i class="bi bi-chat-left-text"></i> Suivi détaillé</h6>
                     <div id="sigComments" style="max-height:220px; overflow-y:auto;"></div>
                     <form id="formSigComment" method="POST" class="d-flex gap-2 mt-2">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <textarea name="texte" class="adm-form-ctrl" rows="2"
                                   placeholder="Ajouter une note de suivi interne..." required></textarea>
                         <button type="submit" class="adm-btn primary" style="white-space:nowrap;">
@@ -2177,6 +2186,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                     {% endif %}
                 </div>
                 <form method="POST" action="/choisir-site" style="margin:0;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="site_id" value="{{ site.site_id }}">
                     <input type="hidden" name="next" value="/admin#signalements">
                     <button type="submit" class="adm-btn" style="font-size:0.7rem;">
@@ -2240,6 +2250,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                                     <i class="bi bi-check-lg"></i> Approuver
                                 </button>
                                 <form action="/admin/pwd_request/{{ req.id }}/traiter" method="POST" onsubmit="return confirm('Refuser ?')">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="action" value="refuser">
                                     <button class="adm-btn danger" style="font-size:0.72rem;padding:3px 10px;"><i class="bi bi-x-lg"></i> Refuser</button>
                                 </form>
@@ -2263,6 +2274,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <form action="/admin/pwd_request/{{ req.id }}/traiter" method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="modal-body px-4 py-3">
                         <input type="hidden" name="action" value="approuver">
                         <div class="mb-3">
@@ -2309,6 +2321,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                 </div>
             </div>
             <form action="/admin/utilisateur/ajouter" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="au-section-sep">Identité</div>
                 <div class="row g-3">
                     <div class="col-md-5">
@@ -2442,6 +2455,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                                 </button>
                                 <form action="/admin/utilisateur/toggle/{{ uid }}" method="POST"
                                       onsubmit="return confirm('{% if stats.actif %}Désactiver{% else %}Réactiver{% endif %} {{ uid }} ?')">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button class="adm-btn {{ 'danger' if stats.actif else 'success' }}" style="font-size:0.68rem;padding:2px 8px;"
                                             title="{{ 'Désactiver' if stats.actif else 'Réactiver' }}">
                                         <i class="bi bi-{{ 'slash-circle' if stats.actif else 'check-circle' }}"></i>
@@ -2482,6 +2496,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                 <div class="modal-footer border-0 pt-0">
                     <button type="button" class="adm-btn" data-bs-dismiss="modal">Annuler</button>
                     <form action="/admin/utilisateur/{{ uid }}/reset-password" method="POST" onsubmit="return confirm('Confirmer ?')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="adm-btn" style="background:#d97706;border-color:#d97706;color:#fff;"><i class="bi bi-key me-1"></i> Réinitialiser</button>
                     </form>
                 </div>
@@ -2498,6 +2513,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                 </div>
                 <div class="modal-body">
                     <form action="/admin/utilisateur/modifier/{{ uid }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <div class="mb-3"><label class="adm-form-label">Nom complet</label><input type="text" name="nom_complet" class="adm-form-ctrl" value="{{ stats.nom_complet }}" required></div>
                         <div class="mb-3"><label class="adm-form-label">Email</label><input type="email" name="email" class="adm-form-ctrl" value="{{ stats.email or '' }}"></div>
                         <div class="mb-3"><label class="adm-form-label">N° étudiant</label><input type="text" name="numero_etudiant" class="adm-form-ctrl" value="{{ stats.numero_etudiant or '' }}"></div>
@@ -2550,6 +2566,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
             <div class="adm-card-body">
                 {% if current_user.is_super_admin() %}
                 <form method="POST" action="/admin/promotions/ajouter" style="margin-bottom:12px;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div style="display:flex;gap:6px;max-width:420px;">
                         <input type="text" name="nom" class="adm-form-ctrl" placeholder="Ex : BUT INFO 1" required style="flex:1;">
                         <button class="adm-btn success" type="submit" style="font-size:0.75rem;white-space:nowrap;"><i class="bi bi-plus-lg"></i> Ajouter</button>
@@ -2576,13 +2593,16 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                             {% if current_user.is_super_admin() %}
                             <span class="flex-grow-1 fw-semibold promo-name-display" style="font-size:0.8rem;cursor:pointer;" title="Cliquer pour renommer" onclick="startRenamePromo({{ promo.id }},'{{ promo.nom|e }}')">{{ promo.nom }}</span>
                             <form method="POST" action="/admin/promotions/{{ promo.id }}/modifier" class="d-none promo-rename-form flex-grow-1" id="renameForm{{ promo.id }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <input type="text" name="nom" class="adm-form-ctrl" value="{{ promo.nom }}" onblur="cancelRenamePromo({{ promo.id }})" onkeydown="if(event.key==='Escape')cancelRenamePromo({{ promo.id }})">
                             </form>
                             <div style="display:flex;gap:3px;flex-shrink:0;">
                                 <form method="POST" action="/admin/promotions/{{ promo.id }}/toggle" class="m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="adm-btn btn-xs" style="padding:2px 8px;font-size:0.65rem;" title="{{ 'Désactiver' if promo.actif else 'Activer' }}"><i class="bi bi-{{ 'eye-slash' if promo.actif else 'eye' }}"></i></button>
                                 </form>
                                 <form method="POST" action="/admin/promotions/{{ promo.id }}/supprimer" class="m-0" onsubmit="if(!confirm('Supprimer « {{ promo.nom }} » ? Irréversible.')) return false; localStorage.setItem('adminOpenTab','utilisateurs'); return true;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="adm-btn btn-xs danger" style="padding:2px 8px;font-size:0.65rem;" title="Supprimer"><i class="bi bi-trash3"></i></button>
                                 </form>
                             </div>
@@ -2896,6 +2916,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
       <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content" style="border-radius:16px;border:none;">
           <form method="POST" action="/admin/reservations/purger">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="mode" id="purgeModeInput" value="selection">
             <input type="hidden" name="hist_salle" value="{{ hist_q_salle }}">
             <input type="hidden" name="hist_user" value="{{ hist_q_user }}">
@@ -3053,12 +3074,14 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                     </a>
                     {% if s.infos.ical_url or s.infos.ical_file %}
                     <form method="POST" action="/admin/salle/{{ s.nom }}/refresh-ics" onsubmit="return confirm('Forcer le rechargement ICS pour {{ s.nom }} ?')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="adm-btn" style="font-size:0.75rem;" title="Rafraîchir ICS">
                             <i class="bi bi-arrow-clockwise"></i>
                         </button>
                     </form>
                     {% endif %}
                     <form method="POST" action="/admin/salle/{{ s.nom }}/toggle">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="adm-btn" style="font-size:0.75rem;color:var(--adm-danger);border-color:rgba(220,38,38,0.4);" title="Masquer la salle">
                             <i class="bi bi-eye-slash"></i>
                         </button>
@@ -3087,6 +3110,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                         </div>
                         <div style="display:flex;gap:6px;">
                             <form method="POST" action="/admin/salle/{{ s.nom }}/toggle">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="adm-btn success" style="font-size:0.72rem;padding:3px 10px;"><i class="bi bi-eye"></i> Réactiver</button>
                             </form>
                             <a href="/admin/salle/{{ s.nom }}/edit" class="adm-btn" style="font-size:0.72rem;padding:3px 8px;"><i class="bi bi-pencil"></i></a>
@@ -3110,6 +3134,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
             </div>
             <div class="adm-card-body">
                 <form action="/admin/bloquer_salle" method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="adm-form-grid">
                         <div>
                             <label class="adm-form-label">Salle *</label>
@@ -3171,6 +3196,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                         <div style="font-size:0.68rem;color:var(--adm-muted);margin-top:2px;">par {{ b.cree_par }} — #{{ b.id }}</div>
                     </div>
                     <form action="/admin/debloquer_salle/{{ b.id }}" method="POST" onsubmit="return confirm('Supprimer ce blocage ?')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button class="adm-btn" style="font-size:0.75rem; border-color:rgba(220,38,38,0.4); color:var(--adm-danger);">
                             <i class="bi bi-unlock me-1"></i> Lever le blocage
                         </button>
@@ -3197,6 +3223,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <form method="POST" action="/admin/salle/ajouter">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="modal-body px-4 py-3">
                     <div class="adm-alert info" style="margin-bottom:16px;"><i class="bi bi-info-circle"></i><span>L'identifiant est la clé interne (ex : <code>101</code>, <code>TP-INFO-A</code>). Il doit être unique et ne peut pas être modifié après création.</span></div>
                     <div class="row g-3">
@@ -3260,6 +3287,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
         </div>
         <div class="adm-card-body">
             <form method="POST" action="/admin/annonce/envoyer" id="formAnnonce">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="mb-3"><label class="adm-form-label">Sujet *</label><input type="text" name="sujet" class="adm-form-ctrl" required maxlength="200" placeholder="Ex : Maintenance planifiée — salles indisponibles le 12/06"></div>
                 <div class="mb-3"><label class="adm-form-label">Message *</label><textarea name="corps" class="adm-form-ctrl" rows="7" required maxlength="5000" placeholder="Rédigez votre message ici. Les sauts de ligne seront conservés." style="resize:vertical;"></textarea><div style="font-size:0.7rem;color:var(--adm-muted);margin-top:4px;">Maximum 5 000 caractères.</div></div>
                 <div class="mb-3">
@@ -3319,6 +3347,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                     </div>
                     <div style="flex:1;">
                         <form method="POST" action="/admin/parametres/logo" enctype="multipart/form-data">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <div class="mb-2"><label class="adm-form-label">Fichier logo</label><input type="file" name="logo" class="adm-form-ctrl" accept=".png,.jpg,.jpeg,.gif,.webp,.svg" onchange="previewLogo(this)"><div style="font-size:0.68rem;color:var(--adm-muted);margin-top:3px;">PNG, JPG, WebP, SVG — max 2 Mo.</div></div>
                             <div id="logoPreviewWrap" class="d-none" style="height:50px;background:{{ etablissement.etablissement_couleur or '#0a5ad2' }};border-radius:var(--adm-radius);display:flex;align-items:center;justify-content:center;margin-bottom:8px;overflow:hidden;">
                                 <img id="logoPreviewImg" src="" alt="Aperçu" style="max-height:42px;max-width:160px;object-fit:contain;">
@@ -3329,6 +3358,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                     {% if etab_settings.get('etablissement_logo') %}
                     <div>
                         <form method="POST" action="/admin/parametres/logo" onsubmit="return confirm('Supprimer le logo ?')">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="action" value="supprimer_logo">
                             <button type="submit" class="adm-btn danger" style="font-size:0.72rem;"><i class="bi bi-trash"></i> Supprimer</button>
                         </form>
@@ -3346,6 +3376,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
             </div>
             <div class="adm-card-body">
                 <form method="POST" action="/admin/parametres/etablissement">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="row g-3">
                         <div class="col-md-7"><label class="adm-form-label">Nom *</label><input type="text" name="etablissement_nom" class="adm-form-ctrl" value="{{ etab_settings.get('etablissement_nom','') }}" placeholder="Ex : IUT de Blois" required></div>
                         <div class="col-md-5">
@@ -3441,6 +3472,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
             </div>
             <div class="adm-card-body">
                 <form method="POST" action="/admin/profil" style="margin-bottom:16px;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="update_identity">
                     <div class="row g-3">
                         <div class="col-md-6"><label class="adm-form-label">Nom complet *</label><input type="text" name="nom_complet" class="adm-form-ctrl" value="{{ admin_user_row.get('nom_complet','') }}" required></div>
@@ -3451,6 +3483,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                 <hr style="border-color:var(--adm-divider);margin:12px 0;">
                 <div style="font-size:0.75rem;font-weight:700;color:var(--adm-muted);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.5px;"><i class="bi bi-shield-lock me-1"></i>Changer le mot de passe</div>
                 <form method="POST" action="/admin/profil">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="change_password">
                     <div class="row g-3">
                         <div class="col-12"><label class="adm-form-label">Mot de passe actuel *</label><div style="position:relative;"><input type="password" class="adm-form-ctrl" name="current_password" placeholder="••••••••" autocomplete="current-password" required style="padding-right:36px;"><button class="btn btn-sm" type="button" onclick="toggleAdminPwd('current_password',this)" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--adm-muted);font-size:0.8rem;"><i class="bi bi-eye"></i></button></div></div>
@@ -3656,11 +3689,13 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                       <i class="bi bi-display"></i>
                     </a>
                     <form method="POST" action="/admin/sites/{{ site.id }}/toggle">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <button type="submit" class="adm-btn {{ 'danger' if site.actif else 'success' }}" style="font-size:0.68rem;padding:2px 8px;" title="{{ 'Désactiver' if site.actif else 'Activer' }}">
                         <i class="bi bi-{{ 'pause' if site.actif else 'play' }}-fill"></i>
                       </button>
                     </form>
                     <form method="POST" action="/admin/sites/{{ site.id }}/supprimer" onsubmit="return confirm('Supprimer le site {{ site.nom }} ? Les salles rattachées perdront leur association.')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <button type="submit" class="adm-btn danger" style="font-size:0.68rem;padding:2px 8px;" title="Supprimer">
                         <i class="bi bi-trash3"></i>
                       </button>
@@ -3686,6 +3721,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
         </div>
         <div class="adm-card-body">
           <form method="POST" action="/admin/sites/assigner-salle">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="adm-form-grid" style="grid-template-columns:1fr 1fr auto;">
               <div>
                 <label class="adm-form-label">Salle *</label>
@@ -3734,6 +3770,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
         </div>
         <div class="adm-card-body">
           <form method="POST" action="/admin/sites/ajouter">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="mb-3">
               <label class="adm-form-label">Nom * </label>
               <input type="text" class="adm-form-ctrl" name="nom" placeholder="Ex: Campus principal" required>
@@ -3816,6 +3853,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
           <div class="adm-card-body">
             <div class="adm-alert info" style="margin-bottom:12px;"><i class="bi bi-info-circle"></i><span>Laisser «&nbsp;Site&nbsp;» vide rend l'admin <strong>super-admin</strong> (tous les sites).</span></div>
             <form method="POST" action="/admin/sites/assigner-admin">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <div class="adm-form-grid" style="grid-template-columns:1fr 1fr auto;">
                 <div>
                   <label class="adm-form-label">Administrateur *</label>
@@ -3878,6 +3916,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                       {% if admin_u.username != current_user.id %}
                       <form action="/admin/utilisateur/toggle/{{ admin_u.username }}" method="POST"
                             onsubmit="return confirm('{% if admin_u.actif %}Désactiver{% else %}Réactiver{% endif %} {{ admin_u.username }} ?')">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button class="adm-btn {{ 'danger' if admin_u.actif else 'success' }}" style="font-size:0.68rem;padding:2px 8px;"
                                 title="{{ 'Désactiver' if admin_u.actif else 'Réactiver' }}">
                           <i class="bi bi-{{ 'slash-circle' if admin_u.actif else 'check-circle' }}"></i>
@@ -3914,6 +3953,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
               <span>Créez un compte administrateur et rattachez-le directement à un site. Ce compte aura accès au panel admin uniquement pour son site.</span>
             </div>
             <form method="POST" action="/admin/admin-compte/creer">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <div class="mb-3">
                 <label class="adm-form-label">Nom complet *</label>
                 <input type="text" class="adm-form-ctrl" name="nom_complet" placeholder="Prénom Nom" required>
@@ -3971,6 +4011,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <form method="POST" action="/admin/sites/{{ site.id }}/modifier">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="modal-body">
             <div class="mb-3"><label class="adm-form-label">Nom *</label><input type="text" class="adm-form-ctrl" name="nom" value="{{ site.nom }}" required></div>
             <div class="mb-3"><label class="adm-form-label">Adresse</label><input type="text" class="adm-form-ctrl" name="adresse" value="{{ site.adresse or '' }}"></div>
@@ -4629,6 +4670,7 @@ function sigPostForm(action, fields) {
     form.method = 'POST';
     form.action = action;
     form.style.display = 'none';
+    fields = Object.assign({ csrf_token: document.querySelector('meta[name="csrf-token"]').content }, fields);
     Object.keys(fields).forEach(function (k) {
         const input = document.createElement('input');
         input.type = 'hidden';

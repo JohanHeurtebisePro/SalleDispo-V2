@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ etablissement.etablissement_nom or 'SalleDispo' }}</title>
     
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>">
@@ -415,6 +416,7 @@
                         {# Option "Tous les sites" — visible par tous (super-admin ET utilisateurs) #}
                         <li>
                           <form method="POST" action="/choisir-site">
+                              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="site_id" value="all">
                             <input type="hidden" name="next" value="{{ request.path }}">
                             <button type="submit" class="dropdown-item rounded-3 d-flex align-items-center gap-3 py-2 {% if not current_site %}active{% endif %}">
@@ -430,6 +432,7 @@
                         {% for site in all_sites %}
                         <li>
                           <form method="POST" action="/choisir-site">
+                              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="site_id" value="{{ site.id }}">
                             <input type="hidden" name="next" value="{{ request.path }}">
                             <button type="submit" class="dropdown-item rounded-3 d-flex align-items-center gap-3 py-2 {% if current_site and current_site.id == site.id %}active{% endif %}">
@@ -592,6 +595,7 @@
     // NOTIFICATIONS
     // ══════════════════════════════════════
     const NOTIF_POLL_MS = 60000;
+    const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
     const ICONS = {
         reservation: { icon: 'bi-calendar-check-fill', color: '#22c55e' },
         annulation:  { icon: 'bi-calendar-x-fill',     color: '#ef4444' },
@@ -682,7 +686,7 @@
 
     function handleNotifClick(n) {
         if (!n.lu) {
-            fetch(`/api/notifications/read/${n.id}`, { method: 'POST' });
+            fetch(`/api/notifications/read/${n.id}`, { method: 'POST', headers: { 'X-CSRFToken': CSRF_TOKEN } });
             n.lu = 1;
             const el = document.querySelector(`.notif-item[data-id="${n.id}"]`);
             if (el) {
@@ -710,7 +714,7 @@
     }
 
     function markAllRead() {
-        fetch('/api/notifications/read-all', { method: 'POST' });
+        fetch('/api/notifications/read-all', { method: 'POST', headers: { 'X-CSRFToken': CSRF_TOKEN } });
         _notifData.forEach(n => n.lu = 1);
         updateBadge(0);
         renderNotifs(_notifData);

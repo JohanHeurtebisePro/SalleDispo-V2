@@ -17,6 +17,7 @@ import config  # charge mail.env et secrets.env : à importer en premier
 
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, abort, Response, session
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
+from flask_wtf.csrf import CSRFProtect, CSRFError
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 from urllib.parse import urlsplit
@@ -48,8 +49,14 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=COOKIE_SECURE,
+    # Le jeton vit autant que la session : pas d'échec sur un onglet resté ouvert.
+    WTF_CSRF_TIME_LIMIT=None,
     MAX_CONTENT_LENGTH=32 * 1024 * 1024,   # plafond d'un envoi (plusieurs photos de 5 Mo)
 )
+
+
+# Vérifie le jeton de toutes les requêtes POST/PUT/PATCH/DELETE.
+csrf = CSRFProtect(app)
 
 
 # =========================================================
@@ -3963,9 +3970,42 @@ def api_mark_all_read():
     return jsonify({'ok': True, 'count': count})
 
 
+def _reponse_erreur(code, titre, message, icone=None):
+    """Page d'erreur dans le style de l'application, ou JSON pour les appels AJAX."""
+    if request.path.startswith(('/api/', '/admin/api/')) or request.is_json or request.headers.get('X-CSRFToken'):
+        return jsonify({'ok': False, 'error': message}), code
+    return render_template('erreur.html', code=code, titre=titre, message=message, icone=icone), code
+
+
 @app.errorhandler(404)
 def page_not_found(e):
+    if request.path.startswith(('/api/', '/admin/api/')):
+        return jsonify({'ok': False, 'error': 'Ressource introuvable.'}), 404
     return render_template('404.html'), 404
+
+
+@app.errorhandler(CSRFError)
+def erreur_csrf(e):
+    return _reponse_erreur(400, "Formulaire expiré",
+                           "Le formulaire n'est plus valide. Revenez en arrière, rechargez la page puis réessayez.",
+                           'bi-arrow-clockwise')
+
+
+@app.errorhandler(403)
+def erreur_acces(e):
+    return _reponse_erreur(403, "Accès refusé",
+                           "Vous n'avez pas le droit d'accéder à cette page ou d'effectuer cette action.",
+                           'bi-shield-lock')
+
+
+@app.errorhandler(413)
+def erreur_taille(e):
+    return _reponse_erreur(413, "Envoi trop volumineux", "Les fichiers envoyés dépassent la taille autorisée.")
+
+
+@app.errorhandler(500)
+def erreur_interne(e):
+    return _reponse_erreur(500, "Erreur interne", "Une erreur est survenue. Elle a été enregistrée dans le journal.")
 
 # =========================================================
 # 📺 ROUTE TV

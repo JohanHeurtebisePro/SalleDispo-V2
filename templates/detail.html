@@ -425,6 +425,7 @@
                         <i class="bi bi-chat-left-text me-1"></i>{{ ma_reservation.motif }}
                     </div>
                     <form action="/annuler/{{ ma_reservation.id }}" method="POST" onsubmit="return confirm('Annuler votre réservation ?')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="next" value="/salle/{{ nom }}">
                         <button class="btn btn-sm btn-outline-danger w-100 rounded-pill">
                             <i class="bi bi-x-circle me-1"></i> Annuler ma réservation
@@ -710,6 +711,7 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <form action="/signaler/{{ nom }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="modal-body">
                     <p class="text-muted small">Décrivez le problème pour la maintenance.</p>
                     <div class="mb-3">

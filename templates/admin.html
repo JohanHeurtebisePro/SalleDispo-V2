@@ -1802,12 +1802,12 @@ function renderEvent(ev,col,ncols,dayCol){
     if(ev.type==='reservation'){
         const c=getColor(ev.salle);
         el.style.background=c.bg;el.style.color=c.text;el.style.borderLeftColor=c.border;
-        el.innerHTML=`<div class="agd-event-title">S.${ev.salle} — ${ev.user}</div>${height>30?`<div class="agd-event-sub">${ev.motif}</div>`:''}${height>50?`<div class="agd-event-time">${timeStr(debut)}–${timeStr(fin)}</div>`:''}`;
+        el.innerHTML=`<div class="agd-event-title">S.${escHtml(ev.salle)} — ${escHtml(ev.user)}</div>${height>30?`<div class="agd-event-sub">${escHtml(ev.motif)}</div>`:''}${height>50?`<div class="agd-event-time">${timeStr(debut)}–${timeStr(fin)}</div>`:''}`;
     }else{
         el.style.background=isDark?'#1e293b':'#f8fafc';el.style.color=isDark?'#94a3b8':'#64748b';
         el.style.borderLeftColor=isDark?'#475569':'#cbd5e1';el.style.opacity='0.85';
         el.style.backgroundImage='repeating-linear-gradient(135deg,transparent 0px,transparent 4px,rgba(0,0,0,0.04) 4px,rgba(0,0,0,0.04) 5px)';
-        el.innerHTML=`<div class="agd-event-title">S.${ev.salle}</div>${height>30?`<div class="agd-event-sub">${ev.summary}</div>`:''}`;
+        el.innerHTML=`<div class="agd-event-title">S.${escHtml(ev.salle)}</div>${height>30?`<div class="agd-event-sub">${escHtml(ev.summary)}</div>`:''}`;
     }
     el.addEventListener('mouseenter',e=>showTooltip(e,ev));
     el.addEventListener('mousemove',moveTooltip);
@@ -1816,8 +1816,8 @@ function renderEvent(ev,col,ncols,dayCol){
 }
 function showTooltip(e,ev){
     const debut=ev.debut,fin=ev.fin;
-    if(ev.type==='cours'){tooltip.innerHTML=`<div class="tt-title">📚 Cours ICS</div><div class="tt-row"><i class="bi bi-building tt-icon"></i><span>Salle ${ev.salle}</span></div><div class="tt-row"><i class="bi bi-clock tt-icon"></i><span>${timeStr(debut)} – ${timeStr(fin)}</span></div><div class="tt-sep"></div><div style="opacity:.7;font-size:.7rem;">${ev.summary}</div>`;}
-    else{tooltip.innerHTML=`<div class="tt-title"><i class="bi bi-building me-1"></i>Salle ${ev.salle}</div><div class="tt-row"><i class="bi bi-clock tt-icon"></i><span>${timeStr(debut)} – ${timeStr(fin)}</span></div><div class="tt-row"><i class="bi bi-person tt-icon"></i><span>${ev.user}</span></div><div class="tt-row"><i class="bi bi-chat-left-text tt-icon"></i><span>${ev.motif}</span></div>${ev.nb>1?`<div class="tt-row"><i class="bi bi-people tt-icon"></i><span>${ev.nb} personnes</span></div>`:''}<div class="tt-sep"></div><div style="opacity:.6;font-size:.68rem;">${ev.statut==='confirmee'?'✅ Confirmée':ev.statut}</div>`;}
+    if(ev.type==='cours'){tooltip.innerHTML=`<div class="tt-title">📚 Cours ICS</div><div class="tt-row"><i class="bi bi-building tt-icon"></i><span>Salle ${escHtml(ev.salle)}</span></div><div class="tt-row"><i class="bi bi-clock tt-icon"></i><span>${timeStr(debut)} – ${timeStr(fin)}</span></div><div class="tt-sep"></div><div style="opacity:.7;font-size:.7rem;">${escHtml(ev.summary)}</div>`;}
+    else{tooltip.innerHTML=`<div class="tt-title"><i class="bi bi-building me-1"></i>Salle ${escHtml(ev.salle)}</div><div class="tt-row"><i class="bi bi-clock tt-icon"></i><span>${timeStr(debut)} – ${timeStr(fin)}</span></div><div class="tt-row"><i class="bi bi-person tt-icon"></i><span>${escHtml(ev.user)}</span></div><div class="tt-row"><i class="bi bi-chat-left-text tt-icon"></i><span>${escHtml(ev.motif)}</span></div>${ev.nb>1?`<div class="tt-row"><i class="bi bi-people tt-icon"></i><span>${escHtml(ev.nb)} personnes</span></div>`:''}<div class="tt-sep"></div><div style="opacity:.6;font-size:.68rem;">${ev.statut==='confirmee'?'✅ Confirmée':escHtml(ev.statut)}</div>`;}
     tooltip.classList.add('show');moveTooltip(e);
 }
 function moveTooltip(e){let x=e.clientX+14,y=e.clientY-10;const tw=260,th=150;if(x+tw>window.innerWidth-10)x=e.clientX-tw-14;if(y+th>window.innerHeight-10)y=e.clientY-th-10;tooltip.style.left=x+'px';tooltip.style.top=y+'px';}
@@ -1886,7 +1886,7 @@ function renderLegend(){
         const item=document.createElement('div');
         item.className='agd-sb-toggle-item';
         if(!activeSalles.has(salle))item.classList.add('faded');
-        item.innerHTML=`<div class="agd-sb-dot round" style="background:${c.border};"></div><span class="lbl">Salle ${salle}</span>`;
+        item.innerHTML=`<div class="agd-sb-dot round" style="background:${escHtml(c.border)};"></div><span class="lbl">Salle ${escHtml(salle)}</span>`;
         item.addEventListener('click',()=>{
             if(activeSalles.has(salle)){if(activeSalles.size>1)activeSalles.delete(salle);}
             else{activeSalles.add(salle);}
@@ -2460,7 +2460,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                                     <i class="bi bi-key"></i>
                                 </button>
                                 <form action="/admin/utilisateur/toggle/{{ uid }}" method="POST"
-                                      onsubmit="return confirm('{% if stats.actif %}Désactiver{% else %}Réactiver{% endif %} {{ uid }} ?')">
+                                      onsubmit='return confirm({{ (("Désactiver " if stats.actif else "Réactiver ") ~ uid ~ " ?") | tojson }})'>
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button class="adm-btn {{ 'danger' if stats.actif else 'success' }}" style="font-size:0.68rem;padding:2px 8px;"
                                             title="{{ 'Désactiver' if stats.actif else 'Réactiver' }}">
@@ -2600,7 +2600,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                             <span class="adm-badge" style="font-size:0.6rem;white-space:nowrap;background:var(--adm-hover-bg);color:var(--adm-muted);border:1px solid var(--adm-divider);">Inactif</span>
                             {% endif %}
                             {% if current_user.is_super_admin() %}
-                            <span class="flex-grow-1 fw-semibold promo-name-display" style="font-size:0.8rem;cursor:pointer;" title="Cliquer pour renommer" onclick="startRenamePromo({{ promo.id }},'{{ promo.nom|e }}')">{{ promo.nom }}</span>
+                            <span class="flex-grow-1 fw-semibold promo-name-display" style="font-size:0.8rem;cursor:pointer;" title="Cliquer pour renommer" onclick='startRenamePromo({{ promo.id }}, {{ promo.nom | tojson }})'>{{ promo.nom }}</span>
                             <form method="POST" action="/admin/promotions/{{ promo.id }}/modifier" class="d-none promo-rename-form flex-grow-1" id="renameForm{{ promo.id }}">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <input type="text" name="nom" class="adm-form-ctrl" value="{{ promo.nom }}" onblur="cancelRenamePromo({{ promo.id }})" onkeydown="if(event.key==='Escape')cancelRenamePromo({{ promo.id }})">
@@ -2610,7 +2610,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="adm-btn btn-xs" style="padding:2px 8px;font-size:0.65rem;" title="{{ 'Désactiver' if promo.actif else 'Activer' }}"><i class="bi bi-{{ 'eye-slash' if promo.actif else 'eye' }}"></i></button>
                                 </form>
-                                <form method="POST" action="/admin/promotions/{{ promo.id }}/supprimer" class="m-0" onsubmit="if(!confirm('Supprimer « {{ promo.nom }} » ? Irréversible.')) return false; localStorage.setItem('adminOpenTab','utilisateurs'); return true;">
+                                <form method="POST" action="/admin/promotions/{{ promo.id }}/supprimer" class="m-0" onsubmit='if(!confirm({{ ("Supprimer « " ~ promo.nom ~ " » ? Irréversible.") | tojson }})) return false; localStorage.setItem("adminOpenTab","utilisateurs"); return true;'>
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="adm-btn btn-xs danger" style="padding:2px 8px;font-size:0.65rem;" title="Supprimer"><i class="bi bi-trash3"></i></button>
                                 </form>
@@ -3084,7 +3084,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                         <i class="bi bi-calendar-week"></i>
                     </a>
                     {% if s.infos.ical_url or s.infos.ical_file %}
-                    <form method="POST" action="/admin/salle/{{ s.nom }}/refresh-ics" onsubmit="return confirm('Forcer le rechargement ICS pour {{ s.nom }} ?')">
+                    <form method="POST" action="/admin/salle/{{ s.nom }}/refresh-ics" onsubmit='return confirm({{ ("Forcer le rechargement ICS pour " ~ s.nom ~ " ?") | tojson }})'>
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="adm-btn" style="font-size:0.75rem;" title="Rafraîchir ICS">
                             <i class="bi bi-arrow-clockwise"></i>
@@ -3707,7 +3707,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                         <i class="bi bi-{{ 'pause' if site.actif else 'play' }}-fill"></i>
                       </button>
                     </form>
-                    <form method="POST" action="/admin/sites/{{ site.id }}/supprimer" onsubmit="return confirm('Supprimer le site {{ site.nom }} ? Les salles rattachées perdront leur association.')">
+                    <form method="POST" action="/admin/sites/{{ site.id }}/supprimer" onsubmit='return confirm({{ ("Supprimer le site " ~ site.nom ~ " ? Les salles rattachées perdront leur association.") | tojson }})'>
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <button type="submit" class="adm-btn danger" style="font-size:0.68rem;padding:2px 8px;" title="Supprimer">
                         <i class="bi bi-trash3"></i>
@@ -3928,7 +3928,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                     <div style="display:flex;gap:4px;flex-wrap:wrap;">
                       {% if admin_u.username != current_user.id %}
                       <form action="/admin/utilisateur/toggle/{{ admin_u.username }}" method="POST"
-                            onsubmit="return confirm('{% if admin_u.actif %}Désactiver{% else %}Réactiver{% endif %} {{ admin_u.username }} ?')">
+                            onsubmit='return confirm({{ (("Désactiver " if admin_u.actif else "Réactiver ") ~ admin_u.username ~ " ?") | tojson }})'>
                           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button class="adm-btn {{ 'danger' if admin_u.actif else 'success' }}" style="font-size:0.68rem;padding:2px 8px;"
                                 title="{{ 'Désactiver' if admin_u.actif else 'Réactiver' }}">

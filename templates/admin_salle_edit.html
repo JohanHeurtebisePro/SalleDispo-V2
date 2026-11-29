@@ -281,7 +281,7 @@
 
                     <div class="d-flex gap-2 flex-wrap">
                         <form method="POST" action="/admin/salle/{{ nom_salle }}/toggle"
-                              onsubmit="return confirm('{{ 'Réactiver' if not salle.actif else 'Désactiver (masquer)' }} la salle {{ nom_salle }} ?')">
+                              onsubmit='return confirm({{ (("Réactiver" if not salle.actif else "Désactiver (masquer)") ~ " la salle " ~ nom_salle ~ " ?") | tojson }})'>
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="btn rounded-pill fw-bold {{ 'btn-outline-success' if not salle.actif else 'btn-outline-secondary' }}">
                                 {% if salle.actif %}
@@ -293,7 +293,7 @@
                         </form>
 
                         <form method="POST" action="/admin/salle/{{ nom_salle }}/supprimer"
-                              onsubmit="return confirm('⚠️ Supprimer DÉFINITIVEMENT la salle {{ nom_salle }} ? Toutes ses photos seront perdues. Cette action est irréversible.')">
+                              onsubmit='return confirm({{ ("⚠️ Supprimer DÉFINITIVEMENT la salle " ~ nom_salle ~ " ? Toutes ses photos seront perdues. Cette action est irréversible.") | tojson }})'>
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="btn btn-danger rounded-pill fw-bold">
                                 <i class="bi bi-trash me-1"></i> Supprimer définitivement
@@ -453,9 +453,9 @@
             reader.onload = (e) => {
                 col.innerHTML = `
                     <div style="border-radius:10px; overflow:hidden; aspect-ratio:4/3; background:#f1f5f9;">
-                        <img src="${e.target.result}" style="width:100%; height:100%; object-fit:cover;" alt="${file.name}">
+                        <img src="${e.target.result}" style="width:100%; height:100%; object-fit:cover;" alt="${escHtml(file.name)}">
                     </div>
-                    <div class="text-muted mt-1" style="font-size:0.65rem; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">${file.name}</div>
+                    <div class="text-muted mt-1" style="font-size:0.65rem; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">${escHtml(file.name)}</div>
                 `;
             };
             reader.readAsDataURL(file);

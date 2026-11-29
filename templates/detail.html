@@ -993,13 +993,13 @@
                 if (isReservation && cours.nom_org && height > 75) {
                     const orgEl = document.createElement('div');
                     orgEl.style.cssText = `font-size:0.62rem; color:${mutedColor}; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;`;
-                    orgEl.innerHTML = `<i class="bi bi-person-fill me-1"></i>${cours.nom_org}`;
+                    orgEl.innerHTML = `<i class="bi bi-person-fill me-1"></i>${escHtml(cours.nom_org)}`;
                     div.appendChild(orgEl);
                 }
                 if (isReservation && cours.motif && height > 95) {
                     const motifEl = document.createElement('div');
                     motifEl.style.cssText = `font-size:0.6rem; color:${mutedColor}; margin-top:2px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;`;
-                    motifEl.innerHTML = `<i class="bi bi-chat-left-text me-1"></i>${cours.motif}`;
+                    motifEl.innerHTML = `<i class="bi bi-chat-left-text me-1"></i>${escHtml(cours.motif)}`;
                     div.appendChild(motifEl);
                 }
                 if (isReservation && cours.nb_personnes && height > 115) {

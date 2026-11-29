@@ -396,7 +396,7 @@
 
 <script>
     const NOM_SALLE    = "{{ nom_salle }}";
-    const MOI          = "{{ current_user.id }}";
+    const MOI          = {{ current_user.id | tojson }};
     const PLACES_MAX   = {{ infos.places_int or 'null' }};
     const JOURS_OUVERTURE = {{ horaires_salle.jours_ouverture | tojson }};  // [0..6], 0=Lundi
 
@@ -518,11 +518,12 @@
                 const badge = document.createElement('div');
                 badge.className = 'participant-badge';
                 badge.innerHTML = `
-                    <div class="avatar">${getInitiales(p.nom_complet)}</div>
-                    <span>${p.nom_complet}${p.promotion ? ' · ' + p.promotion : ''}</span>
-                    <button type="button" class="remove-btn" title="Retirer" onclick="removeParticipant('${username}')">
+                    <div class="avatar">${escHtml(getInitiales(p.nom_complet))}</div>
+                    <span>${escHtml(p.nom_complet)}${p.promotion ? ' · ' + escHtml(p.promotion) : ''}</span>
+                    <button type="button" class="remove-btn" title="Retirer" >
                         <i class="bi bi-x-circle-fill"></i>
                     </button>`;
+                badge.querySelector('.remove-btn').addEventListener('click', () => removeParticipant(username));
                 container.appendChild(badge);
 
                 const input = document.createElement('input');
@@ -616,7 +617,7 @@
                 <div style="width:34px;height:34px;border-radius:50%;background:#6366f1;color:white;
                             display:flex;align-items:center;justify-content:center;
                             font-size:0.7rem;font-weight:700;flex-shrink:0;">
-                    ${getInitiales(u.nom_complet)}
+                    ${escHtml(getInitiales(u.nom_complet))}
                 </div>
                 <div class="flex-grow-1 min-w-0">
                     <div class="nom">${escHtml(u.nom_complet)}</div>
@@ -640,9 +641,6 @@
     }
 
     function hideResultats() { document.getElementById('rechercheResultats').style.display = 'none'; }
-    function escHtml(str) {
-        return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-    }
 
     // ── BARRE DE DATES ────────────────────────────────────────────────────────
     function initDateBar() {

@@ -17,6 +17,7 @@ import config  # charge mail.env et secrets.env : à importer en premier
 
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, abort, Response, session
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
+from flask_talisman import Talisman
 from flask_wtf.csrf import CSRFProtect, CSRFError
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
@@ -57,6 +58,32 @@ app.config.update(
 
 # Vérifie le jeton de toutes les requêtes POST/PUT/PATCH/DELETE.
 csrf = CSRFProtect(app)
+
+# En-têtes de sécurité. 'unsafe-inline' est nécessaire : les pages contiennent des
+# scripts, styles et gestionnaires en ligne. L'échappement (Jinja, escHtml) reste
+# donc la vraie protection contre l'injection.
+# HTTPS n'est pas forcé ici : Tailscale Serve s'en charge, et l'accès local est en HTTP.
+Talisman(
+    app,
+    force_https=False,
+    session_cookie_secure=COOKIE_SECURE,
+    strict_transport_security_include_subdomains=False,
+    strict_transport_security_max_age=30 * 24 * 3600,   # envoyé uniquement en HTTPS
+    frame_options="DENY",
+    referrer_policy="strict-origin-when-cross-origin",
+    content_security_policy={
+        "default-src": "'self'",
+        "script-src":  ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"],
+        "style-src":   ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net", "https://fonts.googleapis.com"],
+        "font-src":    ["'self'", "data:", "https://cdn.jsdelivr.net", "https://fonts.gstatic.com"],
+        "img-src":     ["'self'", "data:", "https:"],
+        "connect-src": "'self'",
+        "object-src":  "'none'",
+        "base-uri":    "'self'",
+        "form-action": "'self'",
+        "frame-ancestors": "'none'",
+    },
+)
 
 
 # =========================================================

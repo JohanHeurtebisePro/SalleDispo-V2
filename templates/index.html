@@ -224,7 +224,7 @@
                         </div>
                         <i class="bi bi-star-fill fav-btn text-muted flex-shrink-0 ms-2"
                            style="font-size:1rem; z-index:10;"
-                           onclick="toggleFav(event, '{{ salle.nom }}')"></i>
+                           onclick='toggleFav(event, {{ salle.nom | tojson }})'></i>
                     </div>
 
                     {# ── Équipements + badge site ── #}

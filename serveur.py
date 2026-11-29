@@ -28,8 +28,8 @@ def main() -> int:
     journal = configurer_journaux()
     try:
         from app import app
-    except RuntimeError as e:
-        logging.error("Démarrage refusé : %s", e)
+    except Exception as e:
+        logging.exception("Démarrage refusé : %s", e)
         print(f"Démarrage refusé : {e}", file=sys.stderr)
         return 1
 
@@ -41,7 +41,12 @@ def main() -> int:
     logging.info("Démarrage sur %s:%s", hote, port)
     # waitress supprime par défaut les X-Forwarded-* ; l'application les filtre
     # elle-même (acceptés uniquement depuis la boucle locale, voir app.py).
-    serve(app, host=hote, port=port, threads=8, clear_untrusted_proxy_headers=False)
+    try:
+        serve(app, host=hote, port=port, threads=8, clear_untrusted_proxy_headers=False)
+    except OSError as e:
+        logging.error("Impossible d'écouter sur %s:%s : %s", hote, port, e)
+        print(f"Impossible d'écouter sur {hote}:{port} (port déjà utilisé ?) : {e}", file=sys.stderr)
+        return 1
     return 0
 
 

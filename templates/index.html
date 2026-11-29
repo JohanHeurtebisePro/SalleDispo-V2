@@ -224,7 +224,7 @@
                         </div>
                         <i class="bi bi-star-fill fav-btn text-muted flex-shrink-0 ms-2"
                            style="font-size:1rem; z-index:10;"
-                           onclick="toggleFav(event, '{{ salle.nom }}')"></i>
+                           onclick='toggleFav(event, {{ salle.nom | tojson }})'></i>
                     </div>
 
                     {# ── Équipements + badge site ── #}
@@ -276,7 +276,7 @@
                                 <span class="small fw-semibold d-flex align-items-center gap-1" style="color:#b45309;">
                                     <i class="bi bi-circle-fill" style="font-size:0.45rem;"></i>
                                     {% if salle.status.nb_resas > 1 %}{{ salle.status.nb_resas }} réservations
-                                    {% else %}Réservée · {{ salle.status.resa_nom_org }}{% endif %}
+                                    {% else %}Réservée{% if salle.status.resa_nom_org %} · {{ salle.status.resa_nom_org }}{% endif %}{% endif %}
                                 </span>
                                 <span class="text-muted" style="font-size:0.75rem;">{{ salle.status.resa_fin }}</span>
                             </div>

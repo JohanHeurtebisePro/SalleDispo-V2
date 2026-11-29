@@ -13,7 +13,7 @@ Configuration via variables d'environnement :
     SMTP_TLS        Activer STARTTLS        (défaut: true)
     SMTP_SSL        Utiliser SSL direct     (défaut: false, pour port 465)
     APP_BASE_URL    URL de base de l'appli  (défaut: http://localhost:5001)
-    EMAIL_ENABLED   Activer les e-mails     (défaut: true)
+    EMAIL_ENABLED   Activer les e-mails     (défaut: false)
 
 Usage :
     from email_service import send_reservation_confirmation
@@ -28,20 +28,22 @@ from email.message import EmailMessage
 from datetime import datetime
 from typing import Optional
 
+from config import env_bool, env_int
+
 
 
 logger = logging.getLogger(__name__)
 
 # ── Configuration SMTP depuis l'environnement ─────────────────────────────────
-SMTP_HOST     = os.getenv("SMTP_HOST", "localhost")
-SMTP_PORT     = int(os.getenv("SMTP_PORT", "587"))
+SMTP_HOST     = os.getenv("SMTP_HOST") or "localhost"
+SMTP_PORT     = env_int("SMTP_PORT", 587)
 SMTP_USER     = os.getenv("SMTP_USER", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
-SMTP_FROM     = os.getenv("SMTP_FROM", SMTP_USER) or "noreply@salledispo.local"
-SMTP_TLS      = os.getenv("SMTP_TLS", "true").lower() == "true"
-SMTP_SSL      = os.getenv("SMTP_SSL", "false").lower() == "true"
-APP_BASE_URL  = os.getenv("APP_BASE_URL", "http://localhost:5001").rstrip("/")
-EMAIL_ENABLED = os.getenv("EMAIL_ENABLED", "true").lower() == "true"
+SMTP_FROM     = os.getenv("SMTP_FROM") or SMTP_USER or "noreply@salledispo.local"
+SMTP_TLS      = env_bool("SMTP_TLS", True)
+SMTP_SSL      = env_bool("SMTP_SSL", False)
+APP_BASE_URL  = (os.getenv("APP_BASE_URL") or "http://127.0.0.1:5001").rstrip("/")
+EMAIL_ENABLED = env_bool("EMAIL_ENABLED", False)
 
 
 def _get_smtp_connection():
@@ -97,7 +99,7 @@ def _send_mail(to_addresses: list[str], subject: str, html_body: str, text_body:
 
     if not EMAIL_ENABLED:
         logger.info(f"email_service: désactivé (EMAIL_ENABLED=false). Destinataires: {recipients}")
-        return True  # Silencieux en dev
+        return False  # rien n'est parti : ne jamais l'annoncer comme envoyé
 
     smtp_from = _sanitize_email(SMTP_FROM)
 

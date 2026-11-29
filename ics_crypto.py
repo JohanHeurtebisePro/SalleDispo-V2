@@ -12,10 +12,11 @@ Usage :
     is_encrypted("ENC:...")                                  # → True
 """
 
-import os
 import base64
 import hashlib
 from cryptography.fernet import Fernet, InvalidToken
+
+from config import get_secret_key
 
 # Préfixe pour identifier les URLs chiffrées stockées en base
 _ENC_PREFIX = "ENC:"
@@ -28,7 +29,7 @@ def _get_fernet() -> Fernet:
     La clé est reconstruite à chaque appel (stateless, pas de cache global
     pour éviter les problèmes de rechargement de config).
     """
-    secret = os.environ.get("FLASK_SECRET_KEY", "cle_par_defaut_dev_a_changer_en_prod")
+    secret = get_secret_key()
     # SHA-256 donne toujours 32 octets → encodé en base64url = clé Fernet valide
     key_bytes = hashlib.sha256(secret.encode("utf-8")).digest()
     fernet_key = base64.urlsafe_b64encode(key_bytes)

@@ -4,6 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <script>
+    // Échappe un texte avant insertion via innerHTML (contenu et attributs).
+    function escHtml(v) {
+        return String(v ?? '').replace(/[&<>"'`]/g, c => '&#' + c.charCodeAt(0) + ';');
+    }
+    </script>
     <title>{{ etablissement.etablissement_nom or 'SalleDispo' }}</title>
     
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>">
@@ -291,6 +298,10 @@
         }
 
         /* Bouton déconnexion */
+        @media (max-width: 575.98px) {
+            #notifPanel { position: fixed !important; top: 62px !important; left: 8px; right: 8px !important; width: auto !important; }
+        }
+        .nav-logout.nav-mobile { background: rgba(255,255,255,0.10) !important; border-color: rgba(255,255,255,0.18) !important; color: rgba(255,255,255,0.8) !important; }
         .nav-logout {
             display: inline-flex;
             align-items: center;
@@ -360,7 +371,7 @@
                         <i class="bi bi-grid-fill"></i>
                     </div>
                 {% endif %}
-                <div class="nav-brand-text">{{ etablissement.etablissement_nom or 'SalleDispo' }}<span> &nbsp;·&nbsp; Salles</span></div>
+                <div class="nav-brand-text">{{ etablissement.etablissement_nom or 'SalleDispo' }}<span class="d-none d-sm-inline"> &nbsp;·&nbsp; Salles</span></div>
             </a>
 
             <div class="nav-sep d-none d-md-block"></div>
@@ -415,6 +426,7 @@
                         {# Option "Tous les sites" — visible par tous (super-admin ET utilisateurs) #}
                         <li>
                           <form method="POST" action="/choisir-site">
+                              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="site_id" value="all">
                             <input type="hidden" name="next" value="{{ request.path }}">
                             <button type="submit" class="dropdown-item rounded-3 d-flex align-items-center gap-3 py-2 {% if not current_site %}active{% endif %}">
@@ -430,6 +442,7 @@
                         {% for site in all_sites %}
                         <li>
                           <form method="POST" action="/choisir-site">
+                              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="site_id" value="{{ site.id }}">
                             <input type="hidden" name="next" value="{{ request.path }}">
                             <button type="submit" class="dropdown-item rounded-3 d-flex align-items-center gap-3 py-2 {% if current_site and current_site.id == site.id %}active{% endif %}">
@@ -465,6 +478,15 @@
                 <div class="nav-sep d-none d-sm-block"></div>
 
                 {% if current_user.is_authenticated %}
+                    <!-- ── Navigation mobile : liens masqués dans la barre principale ── -->
+                    {% if not current_user.is_admin() %}
+                    <a href="/mes-reservations" class="nav-logout nav-mobile d-md-none" title="Mes réservations" aria-label="Mes réservations"><i class="bi bi-calendar-check"></i></a>
+                    {% endif %}
+                    {% if all_sites and not current_user.is_site_admin() %}
+                    <a href="/choisir-site" class="nav-logout nav-mobile d-sm-none" title="Choisir un site" aria-label="Choisir un site"><i class="bi bi-geo-alt-fill"></i></a>
+                    {% endif %}
+                    <a href="/profil" class="nav-logout nav-mobile d-md-none" title="Mon profil" aria-label="Mon profil"><i class="bi bi-person-fill"></i></a>
+
                     <!-- ── Cloche notifications ── -->
                     <div class="position-relative" id="notifWrap">
                         <button id="notifBtn"
@@ -592,6 +614,7 @@
     // NOTIFICATIONS
     // ══════════════════════════════════════
     const NOTIF_POLL_MS = 60000;
+    const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
     const ICONS = {
         reservation: { icon: 'bi-calendar-check-fill', color: '#22c55e' },
         annulation:  { icon: 'bi-calendar-x-fill',     color: '#ef4444' },
@@ -661,11 +684,11 @@
                 <div style="flex:1;min-width:0;">
                     <div style="font-size:0.8rem;font-weight:${unread ? '700' : '500'};
                                 color:var(--text-main);white-space:nowrap;overflow:hidden;
-                                text-overflow:ellipsis;">${n.titre}</div>
+                                text-overflow:ellipsis;">${escHtml(n.titre)}</div>
                     ${n.message ? `<div style="font-size:0.72rem;color:var(--text-muted);
                                               margin-top:2px;line-height:1.4;
                                               display:-webkit-box;-webkit-line-clamp:2;
-                                              -webkit-box-orient:vertical;overflow:hidden;">${n.message}</div>` : ''}
+                                              -webkit-box-orient:vertical;overflow:hidden;">${escHtml(n.message)}</div>` : ''}
                     <div style="font-size:0.68rem;color:var(--text-muted);margin-top:4px;">
                         ${relativeTime(n.date_envoi)}
                     </div>
@@ -682,7 +705,7 @@
 
     function handleNotifClick(n) {
         if (!n.lu) {
-            fetch(`/api/notifications/read/${n.id}`, { method: 'POST' });
+            fetch(`/api/notifications/read/${n.id}`, { method: 'POST', headers: { 'X-CSRFToken': CSRF_TOKEN } });
             n.lu = 1;
             const el = document.querySelector(`.notif-item[data-id="${n.id}"]`);
             if (el) {
@@ -710,7 +733,7 @@
     }
 
     function markAllRead() {
-        fetch('/api/notifications/read-all', { method: 'POST' });
+        fetch('/api/notifications/read-all', { method: 'POST', headers: { 'X-CSRFToken': CSRF_TOKEN } });
         _notifData.forEach(n => n.lu = 1);
         updateBadge(0);
         renderNotifs(_notifData);

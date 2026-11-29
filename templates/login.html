@@ -528,7 +528,8 @@
         </div>
         {% endif %}
 
-        <form method="POST" action="/login" autocomplete="on">
+        <form method="POST" action="{{ url_for('login', next=request.args.get('next')) }}" autocomplete="on">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <div class="field-group">
                 <label class="field-label" for="username">Identifiant</label>

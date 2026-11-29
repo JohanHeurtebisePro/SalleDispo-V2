@@ -175,17 +175,116 @@ Les 16 tables de la base couvrent quatre grands domaines :
 
 L'application peut être développée sur une autre machine (Mac, Linux) ; `secrets.env`, `mail.env` et la base ne passent pas par Git.
 
-Prérequis : [Python 3.12 ou plus récent](https://www.python.org/downloads/windows/) et Git. Dans PowerShell, sans droits administrateur :
+Prérequis : [Python 3.12 ou plus récent](https://www.python.org/downloads/windows/) et [Git](https://git-scm.com/download/win). Toutes les commandes se lancent dans PowerShell, sans droits administrateur.
+
+### 1. Récupérer le code
 
 ```powershell
 git clone https://github.com/JohanHeurtebisePro/SalleDispo-V2.git
 cd SalleDispo-V2
+```
+
+Tant que la branche `securite-tailscale` n'est pas fusionnée dans `main`, ajoutez : `git switch securite-tailscale`.
+
+**Reprise d'une base existante** : copiez maintenant dans ce dossier `salledispo.db` **et** le `secrets.env` d'origine (plus `static\uploads\` pour les photos). `FLASK_SECRET_KEY` déchiffre les URL ICS ; avec une autre clé, elles devront être ressaisies.
+
+### 2. Lancer l'installation
+
+```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\installer.ps1 -UrlPublique https://NOM-DU-PC.VOTRE-TAILNET.ts.net
 ```
 
-`-ExecutionPolicy Bypass` ne vaut que pour cette commande : le réglage de Windows n'est pas modifié. Le script crée le venv, installe les dépendances, crée `secrets.env` et `mail.env` (ASCII, **jamais écrasés**), initialise la base et demande le mot de passe du super-admin en saisie masquée. Il peut être relancé sans risque.
+Remplacez l'adresse par celle de votre PC (sans Tailscale pour l'instant : omettez `-UrlPublique`, vous modifierez `mail.env` plus tard). `-ExecutionPolicy Bypass` ne vaut que pour cette commande : le réglage de Windows n'est pas modifié.
 
-**Reprise d'une base existante** : copiez `salledispo.db` **et** le `secrets.env` d'origine (et `static/uploads/` pour les photos) avant de lancer l'installation. `FLASK_SECRET_KEY` déchiffre les URL ICS ; avec une autre clé, elles devront être ressaisies.
+Le script crée le venv, installe les dépendances, crée `secrets.env` et `mail.env` (ASCII, **jamais écrasés**), initialise la base et demande le mot de passe du super-admin. Il peut être relancé sans risque.
+
+### 3. Fichiers à vérifier ou modifier
+
+| Fichier | Créé par l'installation | À faire |
+|---|---|---|
+| `secrets.env` | Oui, avec une clé aléatoire | Rien. **En garder une copie en lieu sûr et ne plus changer la clé** |
+| `mail.env` | Oui, e-mails désactivés | Vérifier `APP_BASE_URL` |
+| `salledispo.db` | Oui, vide | Ne pas modifier à la main |
+| `mail.example.env`, `secrets.example.env` | Présents dans Git | Ne **pas** les remplir : ce sont des modèles publics |
+
+Pour les ouvrir :
+
+```powershell
+notepad .\secrets.env
+notepad .\mail.env
+```
+
+Contenu minimal de `secrets.env` :
+
+```ini
+FLASK_SECRET_KEY=la-cle-generee-par-l-installation
+SMTP_PASSWORD=
+```
+
+Contenu de `mail.env` sans e-mails :
+
+```ini
+EMAIL_ENABLED=false
+APP_BASE_URL=https://NOM-DU-PC.VOTRE-TAILNET.ts.net
+```
+
+Pour activer les e-mails plus tard, passez `EMAIL_ENABLED=true`, remplissez les variables `SMTP_*` de `mail.env` ([liste complète](#variables)) et `SMTP_PASSWORD` dans `secrets.env`.
+
+Règles : une variable par ligne, sans espace autour de `=`. **Relancez l'application après chaque modification.** Ces fichiers et la base sont ignorés par Git : ne les envoyez à personne.
+
+<details>
+<summary>Créer ces fichiers à la main, sans le script d'installation</summary>
+
+Après le clone, si `secrets.env` et `mail.env` n'existent pas :
+
+```powershell
+py -3 -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item secrets.example.env secrets.env
+Copy-Item mail.example.env mail.env
+.\venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
+notepad .\secrets.env
+.\venv\Scripts\python.exe database.py
+.\venv\Scripts\python.exe scripts\creer_admin.py
+```
+
+La cinquième commande affiche une clé : collez-la après `FLASK_SECRET_KEY=`, puis enregistrez avant de continuer.
+
+</details>
+
+### 4. Premier utilisateur : le super-admin
+
+Il n'existe aucun compte ni mot de passe par défaut. L'installation demande :
+
+1. l'identifiant (`admin` si vous validez sans rien saisir) ;
+2. le nom complet ;
+3. le mot de passe, 12 caractères minimum, deux fois. Rien ne s'affiche pendant la saisie : c'est normal.
+
+Si cette étape a été interrompue :
+
+```powershell
+.\venv\Scripts\python.exe scripts\creer_admin.py
+```
+
+La commande ne fait rien si un super-admin actif existe déjà. Pour en créer un autre, par exemple si le mot de passe du seul super-admin est perdu :
+
+```powershell
+.\venv\Scripts\python.exe scripts\creer_admin.py --forcer
+```
+
+### 5. Premiers réglages dans l'application
+
+[Lancez l'application](#lancer), connectez-vous avec le super-admin, puis dans cet ordre :
+
+1. **Sites** → « Nouveau site » : nom, horaires et **jours d'ouverture**. Une salle sans site est ouverte de 8 h à 20 h, du lundi au vendredi.
+2. **Salles** → « Nouvelle salle » : identifiant, nom, capacité, site, et URL ou fichier ICS. Un fichier ICS local se place dans `salleICS\` (dossier à créer), et on ne saisit que son nom.
+3. **Utilisateurs** → « Créer un compte étudiant » : un compte par camarade.
+4. **Sites** → « Nouveau compte admin », si besoin : choisissez un site pour un admin limité à ce site. **Sans site, le compte est super-admin.**
+5. **Paramètres** : nom, couleur et logo de l'établissement.
+
+**Donner son accès à un camarade** : créez son compte, puis cliquez sur la clé (« Réinitialiser MDP ») de sa ligne. Un mot de passe temporaire s'affiche une seule fois : transmettez-le-lui, il devra le changer à la première connexion. Sans cette réinitialisation, le mot de passe choisi à la création reste valable, et vous le connaissez.
+
+**Mot de passe oublié**, e-mails désactivés : la demande apparaît dans **Utilisateurs** → « Demandes de réinitialisation ».
 
 ### Lancer
 

@@ -78,6 +78,13 @@ def test_details_visibles_aux_concernes(en_tant_que, resa_en_cours, qui):
     assert "motif-secret" in en_tant_que(qui).get("/salle/A1").get_data(as_text=True)
 
 
+@pytest.mark.parametrize("capacite", ["20", "40", "?"])
+def test_ecran_tv_toujours_anonyme(en_tant_que, resa_en_cours, capacite):
+    db.update_salle("A1", places=capacite)
+    page = en_tant_que("root").get("/tv").get_data(as_text=True)
+    assert "motif-secret" not in page and "Carol Nom" not in page and "Bob Nom" not in page
+
+
 def test_admin_d_un_autre_site_ne_voit_pas_les_details(en_tant_que, resa_en_cours):
     assert "motif-secret" not in en_tant_que("adm2").get("/salle/A1").get_data(as_text=True)
 

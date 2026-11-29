@@ -1008,10 +1008,11 @@ def verifier_dispo_creneau(nom_salle: str, start_req, end_req):
         return False
 
 
-def _details_reservation(r: dict) -> dict:
-    """Champs nominatifs d'une réservation, vidés si l'utilisateur courant n'y a pas droit."""
+def _details_reservation(r: dict, anonyme: bool = False) -> dict:
+    """Champs nominatifs d'une réservation, vidés si l'utilisateur courant n'y a pas droit
+    ou si anonyme=True (écran TV, vu par tout le monde)."""
     participants = db.get_participants(r["id"])
-    if not peut_voir_reservation(r, participants):
+    if anonyme or not peut_voir_reservation(r, participants):
         return {"resa_id": None, "resa_user": None, "resa_nom_org": None,
                 "resa_motif": None, "resa_participants": []}
     user_info = db.get_user(r["user"]) or {}
@@ -1024,7 +1025,7 @@ def _details_reservation(r: dict) -> dict:
     }
 
 
-def get_salle_status(nom_salle: str):
+def get_salle_status(nom_salle: str, anonyme: bool = False):
     maintenant = datetime.now(TZ_PARIS)
 
     # Blocage admin
@@ -1062,7 +1063,7 @@ def get_salle_status(nom_salle: str):
             if places_restantes > 0:
                 # Salle partiellement occupée — encore de la place
                 first_r, first_debut, first_fin = resas_en_cours[0]
-                details = _details_reservation(first_r)
+                details = _details_reservation(first_r, anonyme)
                 # Fin la plus tardive parmi toutes les réservations en cours
                 r_fin_max = max(rf for _, _, rf in resas_en_cours)
                 return {
@@ -1084,7 +1085,7 @@ def get_salle_status(nom_salle: str):
         # Salle complète (ou capacité inconnue avec une réservation)
         r, r_debut, r_fin = resas_en_cours[-1]  # la plus longue
         r_fin_max = max(rf for _, _, rf in resas_en_cours)
-        details = _details_reservation(r)
+        details = _details_reservation(r, anonyme)
         duree_min = int((r_fin_max - r_debut).total_seconds() / 60)
 
         sub = f"Fin à {r_fin_max.strftime('%H:%M')}"
@@ -4115,7 +4116,7 @@ def tv_mode():
     for salle_row in salles_db:
         nom_salle = salle_row["nom"]
         infos  = get_infos_salle(nom_salle)
-        status = get_salle_status(nom_salle)
+        status = get_salle_status(nom_salle, anonyme=True)
         etage, aile = detecter_etage_aile(nom_salle, infos)
         infos['etage_calc'] = etage
         infos['aile_calc']  = aile
@@ -4142,7 +4143,7 @@ def tv_mode_site(site_id):
     for salle_row in salles_db:
         nom_salle = salle_row["nom"]
         infos  = get_infos_salle(nom_salle)
-        status = get_salle_status(nom_salle)
+        status = get_salle_status(nom_salle, anonyme=True)
         etage, aile = detecter_etage_aile(nom_salle, infos)
         infos['etage_calc'] = etage
         infos['aile_calc']  = aile

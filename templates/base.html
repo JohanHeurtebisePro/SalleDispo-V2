@@ -298,6 +298,10 @@
         }
 
         /* Bouton déconnexion */
+        @media (max-width: 575.98px) {
+            #notifPanel { position: fixed !important; top: 62px !important; left: 8px; right: 8px !important; width: auto !important; }
+        }
+        .nav-logout.nav-mobile { background: rgba(255,255,255,0.10) !important; border-color: rgba(255,255,255,0.18) !important; color: rgba(255,255,255,0.8) !important; }
         .nav-logout {
             display: inline-flex;
             align-items: center;
@@ -367,7 +371,7 @@
                         <i class="bi bi-grid-fill"></i>
                     </div>
                 {% endif %}
-                <div class="nav-brand-text">{{ etablissement.etablissement_nom or 'SalleDispo' }}<span> &nbsp;·&nbsp; Salles</span></div>
+                <div class="nav-brand-text">{{ etablissement.etablissement_nom or 'SalleDispo' }}<span class="d-none d-sm-inline"> &nbsp;·&nbsp; Salles</span></div>
             </a>
 
             <div class="nav-sep d-none d-md-block"></div>
@@ -474,6 +478,15 @@
                 <div class="nav-sep d-none d-sm-block"></div>
 
                 {% if current_user.is_authenticated %}
+                    <!-- ── Navigation mobile : liens masqués dans la barre principale ── -->
+                    {% if not current_user.is_admin() %}
+                    <a href="/mes-reservations" class="nav-logout nav-mobile d-md-none" title="Mes réservations" aria-label="Mes réservations"><i class="bi bi-calendar-check"></i></a>
+                    {% endif %}
+                    {% if all_sites and not current_user.is_site_admin() %}
+                    <a href="/choisir-site" class="nav-logout nav-mobile d-sm-none" title="Choisir un site" aria-label="Choisir un site"><i class="bi bi-geo-alt-fill"></i></a>
+                    {% endif %}
+                    <a href="/profil" class="nav-logout nav-mobile d-md-none" title="Mon profil" aria-label="Mon profil"><i class="bi bi-person-fill"></i></a>
+
                     <!-- ── Cloche notifications ── -->
                     <div class="position-relative" id="notifWrap">
                         <button id="notifBtn"

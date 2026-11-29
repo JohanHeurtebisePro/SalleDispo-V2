@@ -2281,7 +2281,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                         <input type="hidden" name="action" value="approuver">
                         <div class="mb-3">
                             <label class="adm-form-label">Nouveau mot de passe *</label>
-                            <input type="password" name="new_password" class="adm-form-ctrl" required minlength="6" placeholder="≥ 6 caractères" autocomplete="new-password">
+                            <input type="password" name="new_password" class="adm-form-ctrl" required minlength="8" placeholder="≥ 8 caractères" autocomplete="new-password">
                         </div>
                     </div>
                     <div class="modal-footer border-0 px-4 pb-4 pt-0">
@@ -2352,7 +2352,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                             <label><i class="bi bi-lock"></i> Mot de passe *</label>
                             <div class="au-input-wrap">
                                 <i class="bi bi-lock au-input-icon"></i>
-                                <input type="password" name="password" id="auPassword" class="au-input" required minlength="6" placeholder="≥ 6 car." autocomplete="new-password">
+                                <input type="password" name="password" id="auPassword" class="au-input" required minlength="8" placeholder="≥ 8 car." autocomplete="new-password">
                                 <button type="button" id="auPwdToggle" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--adm-muted);">
                                     <i class="bi bi-eye" id="auPwdEyeIcon"></i>
                                 </button>
@@ -2498,8 +2498,8 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
-                    {% if stats.email %}<div class="adm-alert info"><i class="bi bi-envelope"></i><span>Le mot de passe temporaire sera envoyé à <strong>{{ stats.email }}</strong>.</span></div>
-                    {% else %}<div class="adm-alert warn"><i class="bi bi-exclamation-triangle"></i><span>Aucune adresse e-mail. Le MDP s'affichera en notification.</span></div>{% endif %}
+                    {% if stats.email and email_actif %}<div class="adm-alert info"><i class="bi bi-envelope"></i><span>Le mot de passe temporaire sera envoyé à <strong>{{ stats.email }}</strong>.</span></div>
+                    {% else %}<div class="adm-alert warn"><i class="bi bi-exclamation-triangle"></i><span>Aucun e-mail ne sera envoyé. Le mot de passe temporaire s'affichera ici : transmettez-le vous-même.</span></div>{% endif %}
                 </div>
                 <div class="modal-footer border-0 pt-0">
                     <button type="button" class="adm-btn" data-bs-dismiss="modal">Annuler</button>
@@ -2532,7 +2532,7 @@ document.getElementById('nav-calendrier')?.addEventListener('click',()=>{setTime
                                 {% for p in promotions %}<option value="{{ p }}" {% if p == stats.promotion %}selected{% endif %}>{{ p }}</option>{% endfor %}
                             </select>
                         </div>
-                        <div class="mb-3"><label class="adm-form-label">Nouveau mot de passe <span style="font-weight:400;color:var(--adm-muted);">(vide = inchangé)</span></label><input type="password" name="new_password" class="adm-form-ctrl" minlength="6" placeholder="≥ 6 caractères"></div>
+                        <div class="mb-3"><label class="adm-form-label">Nouveau mot de passe <span style="font-weight:400;color:var(--adm-muted);">(vide = inchangé)</span></label><input type="password" name="new_password" class="adm-form-ctrl" minlength="8" placeholder="≥ 8 caractères"></div>
                         <div style="display:flex;gap:8px;">
                             <button type="submit" class="adm-btn primary flex-grow-1"><i class="bi bi-check-lg"></i> Enregistrer</button>
                             <button type="button" class="adm-btn" data-bs-dismiss="modal">Annuler</button>
@@ -4223,6 +4223,7 @@ function initAnalyseCharts() {
 }
 
 function switchTab(name) {
+    if (!document.getElementById('tab-' + name)) return;   // onglet réservé au super-admin
     // Cache tous les onglets
     document.querySelectorAll('.adm-tab-pane').forEach(p => p.classList.remove('active'));
     document.querySelectorAll('.adm-nav-item').forEach(n => n.classList.remove('active'));
@@ -4718,7 +4719,7 @@ function updateCibleUI() {
     const aperçu = document.getElementById('aperçuDestinataires');
     const texte  = document.getElementById('aperçuTexte');
     if (type === 'tous') {
-        texte.textContent = "L'annonce sera envoyée à tous les étudiants actifs ayant une adresse e-mail.";
+        texte.textContent = {{ ("L'annonce sera envoyée à tous les étudiants actifs ayant une adresse e-mail." if email_actif else "L'annonce sera publiée dans les notifications de tous les étudiants actifs (e-mails désactivés).") | tojson }};
         aperçu.classList.remove('d-none');
     } else {
         aperçu.classList.add('d-none');

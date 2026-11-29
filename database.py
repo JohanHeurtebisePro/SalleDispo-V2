@@ -19,15 +19,9 @@ from contextlib import contextmanager
 from werkzeug.security import generate_password_hash
 
 # ── Chiffrement des URLs ICS (Niveau 2) ──────────────────────────────────────
-# Import optionnel : si ics_crypto n'est pas encore présent (premier démarrage),
-# on se replie sur des fonctions no-op pour ne pas bloquer l'application.
-try:
-    from ics_crypto import encrypt_url as _encrypt_url, decrypt_url as _decrypt_url
-    _CRYPTO_AVAILABLE = True
-except ImportError:
-    def _encrypt_url(v): return v   # type: ignore[misc]
-    def _decrypt_url(v): return v   # type: ignore[misc]
-    _CRYPTO_AVAILABLE = False
+# Import obligatoire : sans lui, les URL seraient stockées en clair.
+from ics_crypto import encrypt_url as _encrypt_url, decrypt_url as _decrypt_url
+from config import DB_PATH
 
 
 def _row_decrypt_ical(row_dict: dict) -> dict:
@@ -38,8 +32,7 @@ def _row_decrypt_ical(row_dict: dict) -> dict:
     return row_dict
 
 # ── Chemin du fichier DB ──────────────────────────────────────────────────────
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH  = os.path.join(BASE_DIR, "salledispo.db")
+# Défini dans config.py ; surchargeable par SALLEDISPO_DB (tests, sauvegardes).
 
 
 # ══════════════════════════════════════════════════════════════════════════════

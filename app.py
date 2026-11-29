@@ -13,9 +13,7 @@ CHANGELOG :
     - [FEATURE] Rate limiting sur /login : 5 tentatives / 5 min par IP
     - Conservation de toutes les fonctionnalités existantes
 """
-from dotenv import load_dotenv
-load_dotenv("mail.env")     # Config SMTP non-sensible
-load_dotenv("secrets.env")  # Secrets : SMTP_PASSWORD, FLASK_SECRET_KEY
+import config  # charge mail.env et secrets.env : à importer en premier
 
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, abort, Response, session
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
@@ -365,8 +363,8 @@ def _reset_attempts(ip: str) -> None:
 # =========================================================
 # 📁 CONFIGURATION DES CHEMINS
 # =========================================================
-DOSSIER_CIBLE   = "salleICS/"   # Fallback local uniquement (plus requis)
-BASE_DIR        = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR        = config.BASE_DIR
+DOSSIER_CIBLE   = os.path.join(BASE_DIR, "salleICS")   # Fallback local uniquement (plus requis)
 UPLOAD_FOLDER   = os.path.join(BASE_DIR, "static", "uploads", "salles")
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
 MAX_PHOTO_SIZE  = 5 * 1024 * 1024  # 5 Mo

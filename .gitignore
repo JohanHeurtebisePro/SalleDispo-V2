@@ -1,0 +1,31 @@
+# Secrets : ne jamais commiter
+*.env
+!*.example.env
+
+# Base de donnees et sauvegardes
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+sauvegardes/
+backups/
+
+# Journaux, fichiers envoyes, calendriers locaux
+logs/
+*.log
+static/uploads/
+salleICS/
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Systeme / editeurs
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/

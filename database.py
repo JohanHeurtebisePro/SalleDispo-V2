@@ -682,6 +682,13 @@ def get_user(username: str) -> dict | None:
         return dict(row) if row else None
 
 
+def is_etudiant_actif(username: str) -> bool:
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT 1 FROM users WHERE username = ? AND actif = 1 AND role = 'etudiant'", (username,)
+        ).fetchone() is not None
+
+
 def get_all_users() -> list[dict]:
     with get_conn() as conn:
         rows = conn.execute("SELECT * FROM users ORDER BY role DESC, username").fetchall()
@@ -689,18 +696,18 @@ def get_all_users() -> list[dict]:
 
 
 def search_users(q: str, exclude_username: str = None, limit: int = 8) -> list[dict]:
-    """Recherche des utilisateurs actifs par nom, username, promo ou numéro étudiant."""
+    """Recherche des étudiants actifs par nom, identifiant ou promotion."""
     pattern = f"%{q}%"
     with get_conn() as conn:
         rows = conn.execute(
-            """SELECT username, nom_complet, email, promotion, numero_etudiant
+            """SELECT username, nom_complet, promotion
                FROM users
-               WHERE actif = 1
-                 AND (username LIKE ? OR nom_complet LIKE ? OR promotion LIKE ? OR numero_etudiant LIKE ?)
+               WHERE actif = 1 AND role = 'etudiant'
+                 AND (username LIKE ? OR nom_complet LIKE ? OR promotion LIKE ?)
                  AND (? IS NULL OR username != ?)
                ORDER BY nom_complet
                LIMIT ?""",
-            (pattern, pattern, pattern, pattern, exclude_username, exclude_username, limit)
+            (pattern, pattern, pattern, exclude_username, exclude_username, limit)
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -875,7 +882,7 @@ def cancel_reservation(reservation_id: str, user_id: str, is_admin: bool = False
     with get_conn() as conn:
         if is_admin:
             cur = conn.execute(
-                "UPDATE reservations SET statut='annulee', annulee_par=?, date_annulation=? WHERE id=?",
+                "UPDATE reservations SET statut='annulee', annulee_par=?, date_annulation=? WHERE id=? AND statut='confirmee'",
                 (user_id, datetime.now().isoformat(), reservation_id)
             )
             if cur.rowcount > 0:
@@ -883,7 +890,7 @@ def cancel_reservation(reservation_id: str, user_id: str, is_admin: bool = False
             return False, "Réservation introuvable."
         else:
             cur = conn.execute(
-                "UPDATE reservations SET statut='annulee', annulee_par=?, date_annulation=? WHERE id=? AND user=?",
+                "UPDATE reservations SET statut='annulee', annulee_par=?, date_annulation=? WHERE id=? AND user=? AND statut='confirmee'",
                 (user_id, datetime.now().isoformat(), reservation_id, user_id)
             )
             if cur.rowcount > 0:
@@ -922,7 +929,7 @@ def get_participants(reservation_id: str) -> list[dict]:
     """
     with get_conn() as conn:
         rows = conn.execute(
-            """SELECT u.username, u.nom_complet, u.promotion, u.numero_etudiant
+            """SELECT u.username, u.nom_complet, u.promotion
                FROM reservation_participants rp
                JOIN users u ON u.username = rp.username
                WHERE rp.reservation_id = ?
@@ -965,48 +972,6 @@ def get_reservations_creneau(nom_salle: str, dt_debut_iso: str, dt_fin_iso: str)
             (nom_salle, dt_fin_iso, dt_debut_iso)
         ).fetchall()
     return [_row_to_resa(r) for r in rows]
-    """
-    Recherche des utilisateurs actifs par nom complet, username ou numéro étudiant.
-    Utilisé pour la recherche de participants lors d'une réservation.
-
-    - query          : terme de recherche (minimum 2 caractères recommandé)
-    - exclude_username : exclure cet utilisateur des résultats (ex: le réservant)
-    - limit          : nombre max de résultats
-    """
-    q = f"%{query.strip()}%"
-    with get_conn() as conn:
-        if exclude_username:
-            rows = conn.execute(
-                """SELECT username, nom_complet, promotion, numero_etudiant
-                   FROM users
-                   WHERE actif = 1
-                     AND role = 'etudiant'
-                     AND username != ?
-                     AND (
-                         nom_complet      LIKE ? COLLATE NOCASE
-                      OR username         LIKE ? COLLATE NOCASE
-                      OR numero_etudiant  LIKE ? COLLATE NOCASE
-                     )
-                   ORDER BY nom_complet
-                   LIMIT ?""",
-                (exclude_username, q, q, q, limit)
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """SELECT username, nom_complet, promotion, numero_etudiant
-                   FROM users
-                   WHERE actif = 1
-                     AND role = 'etudiant'
-                     AND (
-                         nom_complet      LIKE ? COLLATE NOCASE
-                      OR username         LIKE ? COLLATE NOCASE
-                      OR numero_etudiant  LIKE ? COLLATE NOCASE
-                     )
-                   ORDER BY nom_complet
-                   LIMIT ?""",
-                (q, q, q, limit)
-            ).fetchall()
-        return [dict(r) for r in rows]
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1037,6 +1002,12 @@ def add_blocage(id_, salle, date_debut, date_fin, motif, cree_par, date_creation
                VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (id_, salle, date_debut, date_fin, motif, cree_par, date_creation)
         )
+
+
+def get_blocage(blocage_id) -> dict | None:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM blocages WHERE id = ?", (blocage_id,)).fetchone()
+        return dict(row) if row else None
 
 
 def delete_blocage(blocage_id) -> bool:
@@ -1291,6 +1262,12 @@ def add_report_comment(report_id, auteur, texte) -> int:
         return cur.lastrowid
 
 
+def get_report_comment(comment_id) -> dict | None:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM report_comments WHERE id = ?", (comment_id,)).fetchone()
+        return dict(row) if row else None
+
+
 def update_report_comment(comment_id, texte, acteur="system") -> bool:
     texte = (texte or "").strip()[:2000]
     date_maj = datetime.now().isoformat()
@@ -1426,12 +1403,12 @@ def add_photo_salle(nom_salle: str, filename: str, legende: str = "", ordre: int
         return cur.lastrowid
 
 
-def update_photo_salle(photo_id: int, legende: str = None, ordre: int = None) -> bool:
+def update_photo_salle(photo_id: int, nom_salle: str, legende: str = None, ordre: int = None) -> bool:
     with get_conn() as conn:
         if legende is not None:
-            conn.execute("UPDATE salle_photos SET legende = ? WHERE id = ?", (legende[:200], photo_id))
+            conn.execute("UPDATE salle_photos SET legende = ? WHERE id = ? AND salle = ?", (legende[:200], photo_id, nom_salle))
         if ordre is not None:
-            conn.execute("UPDATE salle_photos SET ordre = ? WHERE id = ?", (ordre, photo_id))
+            conn.execute("UPDATE salle_photos SET ordre = ? WHERE id = ? AND salle = ?", (ordre, photo_id, nom_salle))
         return True
 
 

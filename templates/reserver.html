@@ -622,7 +622,7 @@
                     <div class="nom">${escHtml(u.nom_complet)}</div>
                     <div class="meta">
                         ${u.promotion ? escHtml(u.promotion) + ' · ' : ''}
-                        ${u.numero_etudiant ? 'N°' + escHtml(u.numero_etudiant) : '@' + escHtml(u.username)}
+                        ${'@' + escHtml(u.username)}
                         ${isSelf ? ' <span class="text-primary">(vous)</span>' : ''}
                         ${isFull ? ' <span class="text-danger">(salle complète)</span>' : ''}
                     </div>

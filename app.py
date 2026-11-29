@@ -21,7 +21,7 @@ from flask_wtf.csrf import CSRFProtect, CSRFError
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 from urllib.parse import urlsplit
-from icalendar import Calendar
+from icalendar import Calendar, Event
 from datetime import datetime, timedelta
 from functools import wraps
 import pytz
@@ -71,13 +71,21 @@ def is_safe_url(target):
     Règles :
       - None ou vide    → False (on utilisera la route par défaut)
       - scheme ou netloc présents → URL absolue externe → rejeté
-      - chemin relatif ou absolu sans host → accepté
+      - seul un chemin commençant par un unique / est accepté
     """
     if not target:
+        return False
+    # Les navigateurs lisent « \\ » comme « / » et ignorent les caractères de contrôle.
+    if '\\' in target or any(ord(c) < 32 for c in target) or not target.startswith('/') or target.startswith('//'):
         return False
     parsed = urlsplit(target)
     # Une URL sûre n a ni scheme (http/https) ni netloc (evil.com)
     return parsed.scheme == '' and parsed.netloc == ''
+
+
+def redirection_sure(target, defaut):
+    """Redirige vers target s'il est interne, sinon vers defaut."""
+    return redirect(target if is_safe_url(target) else defaut)
 
 
 # ── Niveau 3 : Filtre des données ICS ────────────────────────────────────────
@@ -192,6 +200,7 @@ class User(UserMixin):
         self.nom_complet = user_row["nom_complet"]
         # ── Multi-sites : site_id NULL = super-admin, rempli = admin de site ──
         self.site_id     = user_row.get("site_id")   # None ou int
+        self.doit_changer_mdp = bool(user_row.get("must_change_password", 0))
 
     def is_admin(self):
         return self.role == "admin"
@@ -243,23 +252,6 @@ def get_current_site() -> dict | None:
     return db.get_site(sid)
 
 
-def site_admin_required(f):
-    """
-    Décorateur : accès réservé aux admins.
-    Un admin de site ne peut accéder qu'aux ressources de son site.
-    Le site_id de la ressource doit être passé en kwarg 'site_id' ou extrait de la salle.
-    """
-    from functools import wraps as _wraps
-    @_wraps(f)
-    def decorated(*args, **kwargs):
-        if not current_user.is_authenticated or not current_user.is_admin():
-            abort(403)
-        # Admin de site : vérification que la ressource appartient à son site
-        # (la vérification fine est faite dans chaque route)
-        return f(*args, **kwargs)
-    return decorated
-
-
 def filter_salles_by_current_site(salles_list: list[dict]) -> list[dict]:
     """
     Filtre une liste de salles selon le site courant.
@@ -278,6 +270,58 @@ def admin_required(f):
             abort(403)
         return f(*args, **kwargs)
     return decorated
+
+
+def super_admin_required(f):
+    """Comptes, annonces et réglages globaux : super-admin uniquement."""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not current_user.is_authenticated or not current_user.is_super_admin():
+            abort(403)
+        return f(*args, **kwargs)
+    return decorated
+
+
+def get_salle_admin_ou_403(nom_salle) -> dict:
+    """Charge une salle que l'admin courant peut gérer, sinon 404/403."""
+    salle = db.get_salle(nom_salle)
+    if not salle:
+        abort(404)
+    if not current_user.can_manage_site(salle.get("site_id")):
+        abort(403)
+    return salle
+
+
+def peut_gerer_salle(nom_salle) -> bool:
+    if not (current_user and current_user.is_authenticated and current_user.is_admin()):
+        return False
+    salle = db.get_salle(nom_salle)
+    return bool(salle) and current_user.can_manage_site(salle.get("site_id"))
+
+
+def peut_voir_reservation(resa: dict, participants: list[dict]) -> bool:
+    """
+    Qui voit l'organisateur, le motif et les participants d'une réservation :
+    l'organisateur, les participants et les admins de la salle.
+    Les autres voient seulement « Réservé » et le nombre de places.
+    """
+    if not (current_user and current_user.is_authenticated):
+        return False
+    if resa["user"] == current_user.id or any(p["username"] == current_user.id for p in participants):
+        return True
+    return peut_gerer_salle(resa["salle"])
+
+
+@app.before_request
+def imposer_changement_mot_de_passe():
+    """Tant que le mot de passe temporaire n'est pas changé, aucune autre page n'est accessible."""
+    if not current_user.is_authenticated or not current_user.doit_changer_mdp:
+        return None
+    if request.endpoint in ('force_change_password', 'logout', 'static'):
+        return None
+    if request.path.startswith('/api/'):
+        abort(403)
+    return redirect(url_for('force_change_password'))
 
 
 # =========================================================
@@ -407,6 +451,28 @@ ENT_API_TOKEN      = os.getenv('ENT_API_TOKEN', '')
 ICS_FETCH_TIMEOUT  = 5
 
 
+def _chemin_ics_local(ical_file: str) -> str | None:
+    """
+    Chemin d'un calendrier local, ou None si le nom sort de salleICS/
+    (chemin absolu, « .. », lecteur Windows…) ou n'est pas un .ics.
+    """
+    if not re.fullmatch(r'[\w\- .]+\.ics', ical_file or '', re.IGNORECASE):
+        return None
+    chemin = os.path.realpath(os.path.join(DOSSIER_CIBLE, ical_file))
+    if os.path.dirname(chemin) != os.path.realpath(DOSSIER_CIBLE):
+        return None
+    return chemin
+
+
+def _erreur_source_ics(ical_url, ical_file) -> str | None:
+    """Message d'erreur si une source ICS saisie est invalide, sinon None."""
+    if ical_url and ical_url != '__CLEAR__' and urlsplit(ical_url).scheme not in ('http', 'https'):
+        return "L'URL iCal doit commencer par http:// ou https://."
+    if ical_file and not _chemin_ics_local(ical_file):
+        return "Le fichier iCal doit être un simple nom de fichier .ics du dossier salleICS."
+    return None
+
+
 def _build_ent_headers():
     headers = {"User-Agent": "SalleDispo/1.0"}
     if ENT_AUTH_MODE == 'cookie':
@@ -447,7 +513,7 @@ def _get_ics_events(nom_salle: str):
 
     # 2. Fichier local fallback
     if ics_bytes is None:
-        chemin = os.path.join(DOSSIER_CIBLE, ical_file)
+        chemin = _chemin_ics_local(ical_file)
         try:
             with open(chemin, 'rb') as f:
                 ics_bytes = f.read()
@@ -920,7 +986,7 @@ def reserver_salle(nom_salle, date_str, heure_debut, heure_fin, motif, user_id, 
             r_debut = datetime.fromisoformat(r["date_debut"]).astimezone(TZ_PARIS)
             r_fin   = datetime.fromisoformat(r["date_fin"]).astimezone(TZ_PARIS)
             if r_debut < dt_fin and r_fin > dt_debut:
-                return False, f"La salle est déjà réservée par {r['user']} de {r_debut.strftime('%H:%M')} à {r_fin.strftime('%H:%M')}."
+                return False, f"La salle est déjà réservée de {r_debut.strftime('%H:%M')} à {r_fin.strftime('%H:%M')}."
 
     resa_id = str(uuid.uuid4()).replace('-', '')[:16]  # 16 hex chars (était 8 — trop court)
     db.add_reservation(
@@ -958,6 +1024,22 @@ def verifier_dispo_creneau(nom_salle: str, start_req, end_req):
     except Exception as e:
         app.logger.warning(f"Erreur vérification dispo {nom_salle} : {e}")
         return False
+
+
+def _details_reservation(r: dict) -> dict:
+    """Champs nominatifs d'une réservation, vidés si l'utilisateur courant n'y a pas droit."""
+    participants = db.get_participants(r["id"])
+    if not peut_voir_reservation(r, participants):
+        return {"resa_id": None, "resa_user": None, "resa_nom_org": None,
+                "resa_motif": None, "resa_participants": []}
+    user_info = db.get_user(r["user"]) or {}
+    return {
+        "resa_id":           r["id"],
+        "resa_user":         r["user"],
+        "resa_nom_org":      user_info.get("nom_complet") or r["user"],
+        "resa_motif":        r["motif"],
+        "resa_participants": participants,
+    }
 
 
 def get_salle_status(nom_salle: str):
@@ -998,9 +1080,7 @@ def get_salle_status(nom_salle: str):
             if places_restantes > 0:
                 # Salle partiellement occupée — encore de la place
                 first_r, first_debut, first_fin = resas_en_cours[0]
-                user_info = db.get_user(first_r["user"]) or {}
-                nom_org   = user_info.get("nom_complet") or first_r["user"]
-                participants = db.get_participants(first_r["id"])
+                details = _details_reservation(first_r)
                 # Fin la plus tardive parmi toutes les réservations en cours
                 r_fin_max = max(rf for _, _, rf in resas_en_cours)
                 return {
@@ -1013,45 +1093,37 @@ def get_salle_status(nom_salle: str):
                     "places_restantes": places_restantes,
                     "nb_resas":         len(resas_en_cours),
                     # Infos de la 1ère resa pour rétrocompat
-                    "resa_id":       first_r["id"],
-                    "resa_user":     first_r["user"],
-                    "resa_nom_org":  nom_org,
-                    "resa_motif":    first_r["motif"],
+                    **details,
                     "resa_debut":    first_debut.strftime("%H:%M"),
                     "resa_fin":      r_fin_max.strftime("%H:%M"),
                     "resa_duree_min": int((r_fin_max - first_debut).total_seconds() / 60),
-                    "resa_participants": participants,
                 }
 
         # Salle complète (ou capacité inconnue avec une réservation)
         r, r_debut, r_fin = resas_en_cours[-1]  # la plus longue
         r_fin_max = max(rf for _, _, rf in resas_en_cours)
-        user_info = db.get_user(r["user"]) or {}
-        nom_org   = user_info.get("nom_complet") or r["user"]
-        participants = db.get_participants(r["id"])
+        details = _details_reservation(r)
         duree_min = int((r_fin_max - r_debut).total_seconds() / 60)
 
-        sub = f"Fin à {r_fin_max.strftime('%H:%M')} · {r['motif'][:30]}"
+        sub = f"Fin à {r_fin_max.strftime('%H:%M')}"
+        if details["resa_motif"]:
+            sub += f" · {details['resa_motif'][:30]}"
         if places_totales:
             sub = f"Fin à {r_fin_max.strftime('%H:%M')} · {places_occupees}/{places_totales} places"
 
         return {
             "etat": "RÉSERVÉ", "color": "warning",
-            "msg": f"Réservé par {r['user']}",
+            "msg": f"Réservé par {details['resa_user']}" if details["resa_user"] else "Réservé",
             "sub_msg": sub,
             "progression": prog,
             "places_totales":   places_totales,
             "places_occupees":  places_occupees,
             "places_restantes": 0,
             "nb_resas":         len(resas_en_cours),
-            "resa_id":       r["id"],
-            "resa_user":     r["user"],
-            "resa_nom_org":  nom_org,
-            "resa_motif":    r["motif"],
+            **details,
             "resa_debut":    r_debut.strftime("%H:%M"),
             "resa_fin":      r_fin_max.strftime("%H:%M"),
             "resa_duree_min": duree_min,
-            "resa_participants": participants,
         }
 
     # Cours ICS
@@ -1099,7 +1171,6 @@ def get_salle_status(nom_salle: str):
                         "_debut_dt":  r_debut,
                         "debut":      label_debut,
                         "fin":        r_fin.strftime("%Hh%M"),
-                        "motif":      r["motif"][:40],
                         "nb_personnes": r.get("nb_personnes") or 1,
                     }
 
@@ -1146,21 +1217,19 @@ def get_planning_etendu(nom_salle: str):
             r_fin   = datetime.fromisoformat(r["date_fin"]).astimezone(TZ_PARIS)
             if r_fin > maintenant and r_debut < fin:
                 duree_min    = int((r_fin - r_debut).total_seconds() / 60)
-                user_info    = db.get_user(r["user"]) or {}
-                nom_org      = user_info.get("nom_complet") or r["user"]
-                participants = db.get_participants(r["id"])
+                details      = _details_reservation(r)
                 liste_evenements.append({
                     "date_iso":    r_debut.strftime("%Y-%m-%d"),
                     "jour_joli":   r_debut.strftime("%A %d %B").capitalize(),
                     "horaire":     f"{r_debut.strftime('%H:%M')} - {r_fin.strftime('%H:%M')}",
-                    "titre":       f"📌 {r['motif'][:40]}",
+                    "titre":       f"📌 {(details['resa_motif'] or 'Réservé')[:40]}",
                     "type":        "reservation",
-                    "user":        r["user"],
-                    "nom_org":     nom_org,
-                    "motif":       r["motif"],
+                    "user":        details["resa_user"],
+                    "nom_org":     details["resa_nom_org"],
+                    "motif":       details["resa_motif"],
                     "duree_min":   duree_min,
                     "nb_personnes": r.get("nb_personnes") or 1,
-                    "participants": participants,
+                    "participants": details["resa_participants"],
                     "timestamp":   r_debut.timestamp()
                 })
 
@@ -1548,7 +1617,7 @@ def get_stats_avancees(site_id=None):
     }
 
 
-def get_calendrier_semaine(date_lundi=None):
+def get_calendrier_semaine(date_lundi=None, site_id=None):
     now = datetime.now(TZ_PARIS)
     if date_lundi is None:
         date_lundi = now.date() - timedelta(days=now.weekday())
@@ -1560,7 +1629,7 @@ def get_calendrier_semaine(date_lundi=None):
     calendrier = {j.strftime("%Y-%m-%d"): [] for j in jours}
 
     # ── Réservations étudiants ──
-    for r in db.get_all_reservations():
+    for r in db.get_reservations_by_site(site_id):
         if r["statut"] != "confirmee":
             continue
         try:
@@ -1580,7 +1649,7 @@ def get_calendrier_semaine(date_lundi=None):
 
     # ── Cours ICS de toutes les salles actives ──
     try:
-        salles_actives = [s["nom"] for s in db.get_all_salles(include_inactive=False)]
+        salles_actives = [s["nom"] for s in db.get_salles_by_site(site_id)]
         for nom_salle in salles_actives:
             try:
                 for ev in parse_events(nom_salle):
@@ -1629,15 +1698,12 @@ def choisir_site():
 
     if request.method == 'POST':
         site_id_raw = request.form.get('site_id', '')
-        if site_id_raw == '' or site_id_raw == 'all':
-            session.pop('site_id', None)   # vue globale
+        site = db.get_site(int(site_id_raw)) if site_id_raw.isdecimal() else None
+        if site and site['actif']:
+            session['site_id'] = site['id']
         else:
-            try:
-                session['site_id'] = int(site_id_raw)
-            except (ValueError, TypeError):
-                session.pop('site_id', None)
-        next_url = request.form.get('next') or url_for('index')
-        return redirect(next_url)
+            session.pop('site_id', None)   # vue globale
+        return redirection_sure(request.form.get('next'), url_for('index'))
 
     sites = db.get_all_sites(include_inactive=False)
     return render_template('choisir_site.html', sites=sites,
@@ -1673,6 +1739,7 @@ def login():
             # Succès → réinitialiser le compteur
             _reset_attempts(ip)
             user = User(user_row)
+            session.clear()   # rien ne subsiste de la session précédente (site choisi…)
             login_user(user)
             # Forcer le changement de mot de passe si demandé
             if user_row.get("must_change_password", 0):
@@ -1718,6 +1785,7 @@ def login():
 @login_required
 def logout():
     logout_user()
+    session.clear()
     return redirect(url_for('login'))
 
 
@@ -2166,7 +2234,11 @@ def reserver(nom_salle):
 
         # Nombre de personnes : calculé depuis participants + 1 (organisateur),
         # ou saisi manuellement si aucun participant nommé
-        participants_raw = request.form.getlist('participants[]')
+        # Uniquement des étudiants actifs, sans doublon ni soi-même.
+        participants_raw = [
+            u for u in dict.fromkeys(request.form.getlist('participants[]'))
+            if u != current_user.id and db.is_etudiant_actif(u)
+        ]
         try:
             nb_personnes_manuel = int(request.form.get('nb_personnes', 1) or 1)
         except (ValueError, TypeError):
@@ -2281,7 +2353,6 @@ def api_users_search():
             "username":         r["username"],
             "nom_complet":      r["nom_complet"],
             "promotion":        r.get("promotion") or "",
-            "numero_etudiant":  r.get("numero_etudiant") or "",
         }
         for r in results
     ]
@@ -2295,7 +2366,7 @@ def api_creneaux(nom_salle):
         return jsonify({"ouvert": True, "motif_fermeture": None, "creneaux": []})
 
     date_str     = request.args.get('date', datetime.now(TZ_PARIS).strftime("%Y-%m-%d"))
-    nb_personnes = int(request.args.get('nb_personnes', 1) or 1)
+    nb_personnes = max(1, request.args.get('nb_personnes', 1, type=int))
 
     try:
         date_obj = datetime.strptime(date_str, "%Y-%m-%d").date()
@@ -2320,39 +2391,27 @@ def api_creneaux(nom_salle):
 @login_required
 def proxy_ics(nom_salle):
     """
-    Proxy ICS : sert le calendrier d'une salle sans exposer l'URL ENT réelle.
-    L'URL iCal (chiffrée en base) est déchiffrée côté serveur uniquement.
-    Le navigateur / l'appli agenda ne voit que /ics/<salle>.ics — jamais l'URL ENT.
+    Calendrier d'une salle, reconstruit à partir des cours déjà filtrés
+    (ICS_SUMMARY_MODE) : ni l'URL ENT, ni les enseignants ou groupes masqués
+    ailleurs dans l'application n'y figurent.
     """
     if not db.salle_exists(nom_salle):
         abort(404)
 
-    salle_row = db.get_salle(nom_salle)  # ical_url déjà déchiffrée par database.py
-    ical_url  = (salle_row or {}).get("ical_url")
-    ical_file = (salle_row or {}).get("ical_file") or f"{nom_salle}.ics"
-
-    ics_bytes = None
-
-    # 1. Tentative via URL distante (prioritaire)
-    if ical_url:
-        try:
-            resp = requests.get(ical_url, headers=_build_ent_headers(), timeout=ICS_FETCH_TIMEOUT)
-            resp.raise_for_status()
-            ics_bytes = resp.content
-        except requests.exceptions.RequestException as e:
-            app.logger.warning(f"Proxy ICS : erreur fetch {nom_salle} : {e}")
-
-    # 2. Fallback fichier local
-    if ics_bytes is None:
-        chemin = os.path.join(DOSSIER_CIBLE, ical_file)
-        try:
-            with open(chemin, 'rb') as f:
-                ics_bytes = f.read()
-        except Exception:
-            abort(404)
+    cal = Calendar()
+    cal.add('prodid', '-//SalleDispo//FR')
+    cal.add('version', '2.0')
+    for i, ev in enumerate(parse_events(nom_salle)):
+        item = Event()
+        item.add('uid', f"{nom_salle}-{int(ev['dtstart'].timestamp())}-{i}@salledispo")
+        item.add('dtstamp', datetime.now(pytz.utc))
+        item.add('dtstart', ev['dtstart'].astimezone(pytz.utc))
+        item.add('dtend', ev['dtend'].astimezone(pytz.utc))
+        item.add('summary', ev['summary'])
+        cal.add_component(item)
 
     return Response(
-        ics_bytes,
+        cal.to_ical(),
         mimetype="text/calendar",
         headers={
             "Content-Disposition": f"inline; filename={nom_salle}.ics",
@@ -2367,12 +2426,15 @@ def proxy_ics(nom_salle):
 def annuler(reservation_id):
     # Récupérer infos avant annulation pour la notif
     resa = db.get_reservation(reservation_id)
+    # Un admin n'agit que sur les salles de son site ; un étudiant que sur ses réservations.
+    if current_user.is_admin() and resa and not peut_gerer_salle(resa["salle"]):
+        abort(403)
     ok, msg = annuler_reservation(reservation_id, current_user.id, is_admin=current_user.is_admin())
     if ok:
         flash(f"✅ {msg}", "success")
         if resa:
             db.create_notification(
-                username=current_user.id,
+                username=resa['user'],
                 type='annulation',
                 titre=f"Réservation annulée — {resa.get('salle', '')}",
                 message=f"{resa.get('date_debut','')[:10]} · {resa.get('motif','')[:60]}",
@@ -2380,8 +2442,7 @@ def annuler(reservation_id):
             )
     else:
         flash(f"❌ {msg}", "danger")
-    next_url = request.form.get('next', url_for('index'))
-    return redirect(next_url)
+    return redirection_sure(request.form.get('next'), url_for('index'))
 
 
 # =========================================================
@@ -2402,6 +2463,7 @@ def admin_dashboard():
 
     # Filtrer les salles par site courant (None = toutes les salles)
     salles_db = db.get_salles_by_site(admin_site_id, include_inactive=True)
+    noms_salles_gerees = {s["nom"] for s in salles_db}
     total_salles = len([s for s in salles_db if s["actif"]])
 
     reservations_actives = [
@@ -2461,10 +2523,13 @@ def admin_dashboard():
             continue
         uid = u["username"]
         u_reserv = [r for r in all_reservations if r["user"] == uid]
+        # Admin de site : seulement les étudiants ayant réservé sur son site.
+        if current_user.is_site_admin() and not u_reserv:
+            continue
         # Réservations en tant que participant
         try:
             participant_resas = db.get_all_reservations_as_participant(uid)
-            nb_participant = len(participant_resas)
+            nb_participant = len([r for r in participant_resas if admin_site_id is None or r["salle"] in noms_salles_gerees])
         except Exception:
             nb_participant = 0
         stats_users[uid] = {
@@ -2495,20 +2560,20 @@ def admin_dashboard():
             date_lundi = None
     else:
         date_lundi = None
-    jours_semaine, calendrier_semaine = get_calendrier_semaine(date_lundi)
+    jours_semaine, calendrier_semaine = get_calendrier_semaine(date_lundi, admin_site_id)
 
     lundi_actuel    = jours_semaine[0]
     lundi_precedent = (lundi_actuel - timedelta(weeks=1)).strftime("%Y-%m-%d")
     lundi_suivant   = (lundi_actuel + timedelta(weeks=1)).strftime("%Y-%m-%d")
 
     stats = get_stats_avancees(admin_site_id)
-    blocages_actifs = get_blocages_actifs()
+    blocages_actifs = [b for b in get_blocages_actifs() if b["salle"] in noms_salles_gerees]
 
     # Filtres historique
     hist_q_salle  = request.args.get('hist_salle', '')
     hist_q_user   = request.args.get('hist_user', '')
     hist_q_statut = request.args.get('hist_statut', '')
-    hist_page     = int(request.args.get('hist_page', 1))
+    hist_page     = request.args.get('hist_page', 1, type=int)
     hist_per_page = 20
 
     hist_filtrees = reservations_passees
@@ -2559,10 +2624,11 @@ def admin_dashboard():
             })
 
     # Demandes de changement de mot de passe en attente
-    pwd_requests = db.get_pwd_requests(statut='en_attente')
+    est_super = current_user.is_super_admin()
+    pwd_requests = db.get_pwd_requests(statut='en_attente') if est_super else []
 
     # Historique des annonces
-    annonces_historique = db.get_annonces(limit=30)
+    annonces_historique = db.get_annonces(limit=30) if est_super else []
 
     # Liste des promotions disponibles (pour le formulaire d'annonce)
     promotions_existantes = sorted(set(
@@ -2579,7 +2645,7 @@ def admin_dashboard():
     # admin_site_id est déjà défini en haut de la route (get_current_site_id())
 
     # ── Liste des comptes admin (pour le panneau Sites du super-admin) ────────
-    all_admin_users = [u for u in db.get_all_users() if u["role"] == "admin"]
+    all_admin_users = [u for u in db.get_all_users() if u["role"] == "admin"] if est_super else []
 
     # ── Architecture système : nombre de salles par site (onglet "Architecture") ──
     # On recharge TOUTES les salles indépendamment du site actuellement sélectionné
@@ -2642,7 +2708,7 @@ def admin_dashboard():
 
 @app.route('/admin/pwd_request/<int:req_id>/traiter', methods=['POST'])
 @login_required
-@admin_required
+@super_admin_required
 def admin_traiter_pwd_request(req_id):
     """Approuve ou refuse une demande de changement de mot de passe."""
     action      = request.form.get('action', '')
@@ -2721,11 +2787,12 @@ def admin_affecter_signalement(report_id):
     report = get_report_or_403(report_id)
     admin_username = request.form.get('admin_username', '').strip() or None
 
-    # Un admin de site ne peut affecter qu'à un admin de son propre site.
-    if admin_username and current_user.is_site_admin():
+    # La cible doit être un admin actif ; un admin de site n'affecte qu'à son propre site.
+    if admin_username:
         cible = db.get_user(admin_username)
-        if not cible or cible.get("role") != "admin" or cible.get("site_id") != current_user.site_id:
-            flash("❌ Vous ne pouvez affecter ce ticket qu'à un admin de votre site.", "danger")
+        if (not cible or cible.get("role") != "admin" or not cible.get("actif", 1)
+                or (current_user.is_site_admin() and cible.get("site_id") != current_user.site_id)):
+            flash("❌ Vous ne pouvez pas affecter ce ticket à ce compte.", "danger")
             return redirect(url_for('admin_dashboard') + '#signalements')
 
     if db.assign_report(report_id, admin_username, acteur=current_user.id):
@@ -2769,6 +2836,10 @@ def admin_ajouter_commentaire_signalement(report_id):
 @login_required
 @admin_required
 def admin_modifier_commentaire_signalement(comment_id):
+    commentaire = db.get_report_comment(comment_id)
+    if not commentaire:
+        abort(404)
+    get_report_or_403(commentaire["report_id"])
     texte = request.form.get('texte', '').strip()
     if not texte:
         flash("⚠️ Le commentaire est vide.", "warning")
@@ -2784,6 +2855,10 @@ def admin_modifier_commentaire_signalement(comment_id):
 @login_required
 @admin_required
 def admin_supprimer_commentaire_signalement(comment_id):
+    commentaire = db.get_report_comment(comment_id)
+    if not commentaire:
+        abort(404)
+    get_report_or_403(commentaire["report_id"])
     if db.delete_report_comment(comment_id, acteur=current_user.id):
         flash("✅ Commentaire supprimé.", "success")
     else:
@@ -2798,13 +2873,16 @@ def admin_supprimer_commentaire_signalement(comment_id):
 @admin_required
 def admin_annuler_reservation(reservation_id):
     resa = db.get_reservation(reservation_id)
+    if not resa:
+        abort(404)
+    get_salle_admin_ou_403(resa["salle"])
     ok, msg = annuler_reservation(reservation_id, current_user.id, is_admin=True)
     if ok:
         flash(f"✅ {msg}", "success")
         if resa:
             # Notifier l'organisateur
             db.create_notification(
-                username=resa['user_id'],
+                username=resa['user'],
                 type='annulation',
                 titre=f"Réservation annulée par l'admin — {resa.get('salle', '')}",
                 message=f"{resa.get('date_debut','')[:10]} · {resa.get('motif','')[:60]}",
@@ -2845,6 +2923,8 @@ def admin_reserver_manuel():
         flash("❌ Formulaire incomplet.", "danger")
         return redirect(url_for('admin_dashboard') + '#reservations')
 
+    get_salle_admin_ou_403(nom_salle)
+
     if not db.get_user(user_cible):
         flash("❌ Utilisateur inconnu.", "danger")
         return redirect(url_for('admin_dashboard') + '#reservations')
@@ -2864,16 +2944,20 @@ def admin_reserver_manuel():
 @login_required
 @admin_required
 def admin_export_reservations():
-    all_reservations = db.get_all_reservations()
+    all_reservations = db.get_reservations_by_site(get_current_site_id())
     output = io.StringIO()
     writer = csv.writer(output, delimiter=';')
     writer.writerow(["ID", "Salle", "Utilisateur", "Date début", "Date fin", "Motif", "Statut", "Annulée par", "Date création"])
+
+    def cellule(valeur):
+        # Une cellule commençant par = + - @ serait exécutée comme formule par Excel.
+        texte = "" if valeur is None else str(valeur)
+        return "'" + texte if texte.startswith(("=", "+", "-", "@", "\t", "\r")) else texte
+
     for r in all_reservations:
-        writer.writerow([
-            r.get("id", ""), r.get("salle", ""), r.get("user", ""),
-            r.get("date_debut", ""), r.get("date_fin", ""), r.get("motif", ""),
-            r.get("statut", ""), r.get("annulee_par", ""), r.get("date_creation", ""),
-        ])
+        writer.writerow([cellule(r.get(c)) for c in (
+            "id", "salle", "user", "date_debut", "date_fin", "motif",
+            "statut", "annulee_par", "date_creation")])
     output.seek(0)
     return Response(
         output.getvalue(),
@@ -2958,7 +3042,7 @@ def admin_purger_reservations():
 
 @app.route('/admin/utilisateur/ajouter', methods=['POST'])
 @login_required
-@admin_required
+@super_admin_required
 def admin_ajouter_utilisateur():
     uid             = request.form.get('username', '').strip().lower()
     password        = request.form.get('password', '').strip()
@@ -2971,6 +3055,8 @@ def admin_ajouter_utilisateur():
         flash("❌ Identifiant, mot de passe et nom complet sont obligatoires.", "danger")
     elif len(password) < 8:
         flash("❌ Le mot de passe doit faire au moins 8 caractères.", "danger")
+    elif not re.fullmatch(r'[a-z0-9._\-]+', uid):
+        flash("❌ L'identifiant ne doit contenir que des minuscules, chiffres, points, tirets ou underscores.", "danger")
     elif not db.create_user(uid, password, nom_complet, email, numero_etudiant or None, promotion or None):
         flash(f"❌ L'identifiant '{uid}' existe déjà.", "danger")
     else:
@@ -2996,7 +3082,12 @@ def admin_creer_compte_admin():
     nom_complet = request.form.get('nom_complet', '').strip()
     email       = request.form.get('email', '').strip()
     site_id_raw = request.form.get('site_id', '').strip()
-    site_id     = int(site_id_raw) if site_id_raw.isdigit() else None
+    site_id     = None
+    if site_id_raw:   # vide = super-admin ; sinon le site doit exister
+        site_id = int(site_id_raw) if site_id_raw.isdecimal() else 0
+        if not db.get_site(site_id):
+            flash("❌ Site introuvable.", "danger")
+            return redirect(url_for('admin_dashboard') + '#sites')
 
     if not uid or not password or not nom_complet:
         flash("❌ Identifiant, mot de passe et nom complet sont obligatoires.", "danger")
@@ -3025,7 +3116,7 @@ def admin_creer_compte_admin():
 
 @app.route('/admin/utilisateur/modifier/<uid>', methods=['POST'])
 @login_required
-@admin_required
+@super_admin_required
 def admin_modifier_utilisateur(uid):
     if not db.get_user(uid):
         flash("❌ Utilisateur introuvable.", "danger")
@@ -3053,10 +3144,11 @@ def admin_modifier_utilisateur(uid):
 
 @app.route('/admin/utilisateur/toggle/<uid>', methods=['POST'])
 @login_required
-@admin_required
+@super_admin_required
 def admin_toggle_utilisateur(uid):
-    if uid == 'admin':
-        flash("❌ Impossible de désactiver le compte administrateur.", "danger")
+    # Nul ne peut se désactiver soi-même : il reste toujours un super-admin actif.
+    if uid == current_user.id:
+        flash("❌ Impossible de désactiver votre propre compte.", "danger")
         return redirect(url_for('admin_dashboard') + '#utilisateurs')
     nouvel_etat = db.toggle_user_actif(uid)
     if nouvel_etat is None:
@@ -3083,6 +3175,8 @@ def admin_bloquer_salle():
     if not all([nom_salle, date_debut, heure_debut, date_fin, heure_fin, motif]):
         flash("❌ Tous les champs sont obligatoires.", "danger")
         return redirect(url_for('admin_dashboard') + '#blocages')
+
+    get_salle_admin_ou_403(nom_salle)
 
     try:
         dt_debut = TZ_PARIS.localize(datetime.strptime(f"{date_debut} {heure_debut}", "%Y-%m-%d %H:%M"))
@@ -3111,6 +3205,9 @@ def admin_bloquer_salle():
 @login_required
 @admin_required
 def admin_debloquer_salle(blocage_id):
+    blocage = db.get_blocage(blocage_id)
+    if blocage:
+        get_salle_admin_ou_403(blocage["salle"])
     if db.delete_blocage(blocage_id):
         flash("✅ Blocage supprimé.", "success")
     else:
@@ -3153,6 +3250,11 @@ def admin_ajouter_salle():
         flash("❌ L'identifiant et le nom complet sont obligatoires.", "danger")
         return redirect(url_for('admin_dashboard') + '#salles')
 
+    erreur_ics = _erreur_source_ics(ical_url, ical_file)
+    if erreur_ics:
+        flash(f"❌ {erreur_ics}", "danger")
+        return redirect(url_for('admin_dashboard') + '#salles')
+
     if not re.match(r'^[A-Z0-9\-_]+$', nom):
         flash("❌ L'identifiant ne doit contenir que des lettres majuscules, chiffres, tirets ou underscores.", "danger")
         return redirect(url_for('admin_dashboard') + '#salles')
@@ -3179,10 +3281,7 @@ def admin_ajouter_salle():
 @admin_required
 def admin_edit_salle(nom_salle):
     """Page dédiée à l'édition complète d'une salle."""
-    salle_row = db.get_salle(nom_salle)
-    if not salle_row:
-        flash(f"❌ Salle '{nom_salle}' introuvable.", "danger")
-        return redirect(url_for('admin_dashboard') + '#salles')
+    salle_row = get_salle_admin_ou_403(nom_salle)
 
     if request.method == 'POST':
         action = request.form.get('action', 'update_infos')
@@ -3198,6 +3297,11 @@ def admin_edit_salle(nom_salle):
             pc          = 1 if request.form.get('pc') else 0
             projecteur  = 1 if request.form.get('projecteur') else 0
             tableau     = 1 if request.form.get('tableau') else 0
+
+            erreur_ics = _erreur_source_ics(ical_url_raw, ical_file)
+            if erreur_ics:
+                flash(f"❌ {erreur_ics}", "danger")
+                return redirect(url_for('admin_edit_salle', nom_salle=nom_salle))
 
             # ── Multi-sites : mise à jour du site de rattachement ──────────
             site_id_raw = request.form.get('site_id', '')
@@ -3257,6 +3361,7 @@ def admin_edit_salle(nom_salle):
 @admin_required
 def admin_refresh_ics(nom_salle):
     """Force l'invalidation du cache ICS pour une salle."""
+    get_salle_admin_ou_403(nom_salle)
     _invalidate_ics_cache(nom_salle)
     flash(f"✅ Cache ICS de la salle {nom_salle} vidé. Le prochain accès rechargera les données.", "success")
     return redirect(url_for('admin_dashboard') + '#salles')
@@ -3267,6 +3372,7 @@ def admin_refresh_ics(nom_salle):
 @admin_required
 def admin_toggle_salle(nom_salle):
     """Active ou désactive une salle (masquage sans suppression)."""
+    get_salle_admin_ou_403(nom_salle)
     nouvel_etat = db.toggle_salle_actif(nom_salle)
     if nouvel_etat is None:
         flash("❌ Salle introuvable.", "danger")
@@ -3281,6 +3387,7 @@ def admin_toggle_salle(nom_salle):
 @admin_required
 def admin_supprimer_salle(nom_salle):
     """Supprime définitivement une salle et toutes ses photos."""
+    get_salle_admin_ou_403(nom_salle)
     # Suppression des photos du disque
     photos = db.get_photos_salle(nom_salle)
     for photo in photos:
@@ -3306,8 +3413,7 @@ def admin_supprimer_salle(nom_salle):
 @login_required
 @admin_required
 def admin_upload_photo(nom_salle):
-    if not db.get_salle(nom_salle):
-        abort(404)
+    get_salle_admin_ou_403(nom_salle)
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
     files   = request.files.getlist('photos')
@@ -3365,6 +3471,7 @@ def admin_upload_photo(nom_salle):
 @login_required
 @admin_required
 def admin_delete_photo(nom_salle, photo_id):
+    get_salle_admin_ou_403(nom_salle)
     filename = db.delete_photo_salle(photo_id, nom_salle)
     if filename:
         filepath = os.path.join(UPLOAD_FOLDER, filename)
@@ -3382,10 +3489,11 @@ def admin_delete_photo(nom_salle, photo_id):
 @login_required
 @admin_required
 def admin_edit_photo(nom_salle, photo_id):
+    get_salle_admin_ou_403(nom_salle)
     legende = request.form.get('legende', '').strip()
     ordre_s = request.form.get('ordre', '').strip()
     ordre   = int(ordre_s) if ordre_s.isdigit() else None
-    db.update_photo_salle(photo_id, legende=legende, ordre=ordre)
+    db.update_photo_salle(photo_id, nom_salle, legende=legende, ordre=ordre)
     flash("✅ Photo mise à jour.", "success")
     return redirect(url_for('admin_edit_salle', nom_salle=nom_salle))
 
@@ -3394,7 +3502,7 @@ def admin_edit_photo(nom_salle, photo_id):
 
 @app.route('/admin/utilisateur/<username>/reset-password', methods=['POST'])
 @login_required
-@admin_required
+@super_admin_required
 def admin_reset_user_password(username):
     """
     L'admin génère un mot de passe temporaire pour un utilisateur.
@@ -3486,7 +3594,7 @@ def admin_save_etablissement():
 # =========================================================
 
 LOGO_FOLDER = os.path.join(BASE_DIR, "static", "uploads", "logo")
-ALLOWED_LOGO_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp", "svg"}
+ALLOWED_LOGO_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}  # pas de SVG : peut contenir du script
 MAX_LOGO_SIZE = 2 * 1024 * 1024   # 2 Mo
 
 
@@ -3519,7 +3627,7 @@ def admin_upload_logo():
 
     ext = file.filename.rsplit('.', 1)[-1].lower() if '.' in file.filename else ''
     if ext not in ALLOWED_LOGO_EXTENSIONS:
-        flash("❌ Format non supporté (PNG, JPG, GIF, WebP, SVG).", "warning")
+        flash("❌ Format non supporté (PNG, JPG, GIF, WebP).", "warning")
         return redirect(url_for('admin_dashboard', _tab='parametres'))
 
     # Vérification taille
@@ -3530,8 +3638,8 @@ def admin_upload_logo():
         flash("❌ Logo trop lourd (max 2 Mo).", "warning")
         return redirect(url_for('admin_dashboard', _tab='parametres'))
 
-    # Validation magic bytes (sauf SVG qui est du texte XML)
-    if ext != 'svg' and not validate_image_magic(file):
+    # Validation magic bytes
+    if not validate_image_magic(file):
         flash("❌ Contenu du fichier invalide ou corrompu.", "warning")
         return redirect(url_for('admin_dashboard', _tab='parametres'))
 
@@ -3693,7 +3801,7 @@ def admin_save_profil():
 
 @app.route('/admin/annonce/envoyer', methods=['POST'])
 @login_required
-@admin_required
+@super_admin_required
 def admin_envoyer_annonce():
     """
     Envoie un e-mail d'annonce à un groupe d'utilisateurs.
@@ -3880,6 +3988,10 @@ def admin_supprimer_site(site_id):
     """Supprime un site (les salles rattachées perdent leur site_id)."""
     if not current_user.is_super_admin():
         abort(403)
+    # Sans site, un admin de site deviendrait super-admin : on refuse.
+    if db.get_admins_for_site(site_id, only_active=False):
+        flash("❌ Des administrateurs sont rattachés à ce site : réaffectez-les avant de le supprimer.", "danger")
+        return redirect(url_for('admin_dashboard', _tab='sites'))
     if db.delete_site(site_id):
         flash("✅ Site supprimé.", "success")
     else:
@@ -3905,15 +4017,16 @@ def admin_toggle_site(site_id):
 
 @app.route('/admin/sites/assigner-salle', methods=['POST'])
 @login_required
-@admin_required
+@super_admin_required
 def admin_assigner_salle_site():
     """Rattache une salle à un site."""
     nom_salle  = request.form.get('nom_salle', '').strip()
     site_id_s  = request.form.get('site_id', '').strip()
     site_id    = int(site_id_s) if site_id_s.isdigit() else None
 
-    if site_id and not current_user.can_manage_site(site_id):
-        abort(403)
+    if site_id is not None and not db.get_site(site_id):
+        flash("❌ Site introuvable.", "danger")
+        return redirect(url_for('admin_dashboard', _tab='sites'))
 
     if db.assign_salle_to_site(nom_salle, site_id):
         flash(f"✅ Salle '{nom_salle}' rattachée au site.", "success")
@@ -3932,6 +4045,13 @@ def admin_assigner_admin_site():
     username   = request.form.get('username', '').strip()
     site_id_s  = request.form.get('site_id', '').strip()
     site_id    = int(site_id_s) if site_id_s.isdigit() else None
+
+    if username == current_user.id:
+        flash("❌ Vous ne pouvez pas modifier votre propre rattachement.", "danger")
+        return redirect(url_for('admin_dashboard', _tab='sites'))
+    if site_id_s and (site_id is None or not db.get_site(site_id)):
+        flash("❌ Site introuvable.", "danger")
+        return redirect(url_for('admin_dashboard', _tab='sites'))
 
     if db.assign_admin_to_site(username, site_id):
         label = f"site {site_id}" if site_id else "super-admin"

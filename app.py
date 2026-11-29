@@ -19,7 +19,8 @@ from flask import Flask, render_template, request, redirect, url_for, flash, jso
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 from flask_talisman import Talisman
 from flask_wtf.csrf import CSRFProtect, CSRFError
-from werkzeug.security import check_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 from urllib.parse import urlsplit
 from icalendar import Calendar, Event
@@ -36,8 +37,9 @@ import uuid
 import requests
 
 import database as db
+from limiteur import Limiteur
 from ics_crypto import mask_url_for_display
-from email_service import send_reservation_confirmation, send_annonce, send_password_reset, send_password_changed_by_admin
+from email_service import APP_BASE_URL, EMAIL_ENABLED, send_reservation_confirmation, send_annonce, send_password_reset, send_password_changed_by_admin
 
 app = Flask(__name__)
 
@@ -55,6 +57,33 @@ app.config.update(
     MAX_CONTENT_LENGTH=32 * 1024 * 1024,   # plafond d'un envoi (plusieurs photos de 5 Mo)
 )
 
+
+class ProxyLocal:
+    """
+    Fait confiance à un unique proxy, et seulement s'il se connecte depuis cette machine.
+
+    Tailscale Serve joint 127.0.0.1 en écrasant X-Forwarded-For (IP Tailscale du client),
+    X-Forwarded-Host et X-Forwarded-Proto. ProxyFix prend la dernière valeur de
+    X-Forwarded-For. Venant d'ailleurs, ces en-têtes sont ignorés. L'hôte n'a pas
+    besoin d'être repris : Serve conserve l'en-tête Host d'origine.
+    LOG_PROXY=true journalise les en-têtes reçus, pour vérifier l'installation.
+    """
+    _BOUCLE_LOCALE = {"127.0.0.1", "::1"}
+
+    def __init__(self, suivant):
+        self._direct = suivant
+        self._via_proxy = ProxyFix(suivant, x_for=1, x_proto=1, x_host=0, x_port=0, x_prefix=0)
+        self._journaliser = config.env_bool("LOG_PROXY", False)
+
+    def __call__(self, environ, start_response):
+        pair = environ.get("REMOTE_ADDR")
+        if self._journaliser:
+            recus = {k: v for k, v in environ.items() if k.startswith(("HTTP_X_FORWARDED", "HTTP_TAILSCALE_USER_LOGIN", "HTTP_HOST"))}
+            app.logger.warning(f"[proxy] pair={pair} {recus}")
+        return (self._via_proxy if pair in self._BOUCLE_LOCALE else self._direct)(environ, start_response)
+
+
+app.wsgi_app = ProxyLocal(app.wsgi_app)
 
 # Vérifie le jeton de toutes les requêtes POST/PUT/PATCH/DELETE.
 csrf = CSRFProtect(app)
@@ -186,7 +215,8 @@ def inject_globals():
     except Exception:
         all_sites = []
     current_site = get_current_site() if current_user.is_authenticated else None
-    return dict(etablissement=etab, all_sites=all_sites, current_site=current_site)
+    return dict(etablissement=etab, all_sites=all_sites, current_site=current_site,
+                email_actif=EMAIL_ENABLED)
 
 PROMOTIONS_DISPONIBLES = [
     "BUT RT 1", "BUT RT 2", "BUT RT 3",
@@ -352,99 +382,24 @@ def imposer_changement_mot_de_passe():
 
 
 # =========================================================
-# 🚦 RATE LIMITING /login
+# 🚦 LIMITATION DES CONNEXIONS
 # =========================================================
-#
-# Stockage en mémoire : dict[ip] = {"count": int, "window_start": float, "lockout_until": float}
-# Règles :
-#   - MAX_LOGIN_ATTEMPTS tentatives échouées dans LOGIN_WINDOW secondes → blocage
-#   - Durée du blocage : LOCKOUT_DURATION secondes (croissante selon le palier)
-#   - Un login réussi remet le compteur à zéro pour cette IP
-#   - Nettoyage automatique des entrées expirées à chaque requête
 
-_login_attempts: dict = {}      # {ip: {"count": int, "window_start": float, "lockout_until": float}}
+limiteur_connexion = Limiteur()
+limiteur_mdp_oublie = Limiteur(max_compte=5)   # évite de submerger les admins de demandes
 
-MAX_LOGIN_ATTEMPTS = 5          # tentatives échouées avant blocage
-LOGIN_WINDOW       = 5 * 60     # fenêtre glissante en secondes (5 min)
-LOCKOUT_BASE       = 5 * 60     # durée du 1er blocage (5 min)
-LOCKOUT_MAX        = 60 * 60    # durée maximale d'un blocage (1 h)
+# Comparé quand le compte n'existe pas, pour que la durée de réponse ne le révèle pas.
+_HASH_FACTICE = generate_password_hash(uuid.uuid4().hex)
 
 
 def _get_client_ip() -> str:
-    """
-    Récupère l'IP du client en tenant compte d'un éventuel reverse proxy.
-    Priorité : X-Forwarded-For (premier hop) > X-Real-IP > remote_addr.
-    """
-    xff = request.headers.get("X-Forwarded-For")
-    if xff:
-        return xff.split(",")[0].strip()
-    xri = request.headers.get("X-Real-IP")
-    if xri:
-        return xri.strip()
+    """IP du client ; ProxyLocal a déjà appliqué X-Forwarded-For si le proxy est local."""
     return request.remote_addr or "unknown"
 
 
-def _purge_old_entries() -> None:
-    """Supprime les entrées dont la fenêtre ET le blocage sont expirés (évite les fuites mémoire)."""
-    now = time.time()
-    expired = [
-        ip for ip, data in _login_attempts.items()
-        if now > data.get("lockout_until", 0)
-        and now > data.get("window_start", 0) + LOGIN_WINDOW
-    ]
-    for ip in expired:
-        del _login_attempts[ip]
-
-
-def _is_rate_limited(ip: str) -> tuple[bool, int]:
-    """
-    Vérifie si l'IP est actuellement bloquée.
-    Retourne (bloqué: bool, secondes_restantes: int).
-    """
-    now = time.time()
-    data = _login_attempts.get(ip)
-    if not data:
-        return False, 0
-
-    lockout_until = data.get("lockout_until", 0)
-    if now < lockout_until:
-        return True, int(lockout_until - now)
-
-    return False, 0
-
-
-def _record_failed_attempt(ip: str) -> tuple[bool, int]:
-    """
-    Enregistre une tentative échouée pour l'IP.
-    Retourne (vient_d_être_bloqué: bool, secondes_de_blocage: int).
-    """
-    now = time.time()
-    data = _login_attempts.setdefault(ip, {"count": 0, "window_start": now, "lockout_until": 0})
-
-    # Fenêtre expirée → réinitialiser le compteur
-    if now > data["window_start"] + LOGIN_WINDOW:
-        data["count"]        = 0
-        data["window_start"] = now
-        data["lockout_until"] = 0
-
-    data["count"] += 1
-
-    if data["count"] >= MAX_LOGIN_ATTEMPTS:
-        # Calcul de la durée de blocage (double à chaque dépassement, plafonné)
-        nb_lockouts  = max(1, data["count"] - MAX_LOGIN_ATTEMPTS + 1)
-        lockout_secs = min(LOCKOUT_BASE * nb_lockouts, LOCKOUT_MAX)
-        data["lockout_until"] = now + lockout_secs
-        app.logger.warning(
-            f"[rate-limit] IP {ip} bloquée {lockout_secs}s après {data['count']} tentatives échouées."
-        )
-        return True, int(lockout_secs)
-
-    return False, 0
-
-
-def _reset_attempts(ip: str) -> None:
-    """Réinitialise le compteur d'une IP après un login réussi."""
-    _login_attempts.pop(ip, None)
+def _format_duree(secondes: int) -> str:
+    minutes, reste = divmod(secondes, 60)
+    return f"{minutes} min {reste:02d} s" if minutes else f"{reste} secondes"
 
 
 # =========================================================
@@ -1740,31 +1695,26 @@ def choisir_site():
 def login():
     if request.method == 'POST':
         ip = _get_client_ip()
-        _purge_old_entries()
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
+        compte   = username.lower()[:100]
 
         # ── Vérification du blocage en cours ──────────────────────────────
-        blocked, wait_secs = _is_rate_limited(ip)
-        if blocked:
-            minutes = wait_secs // 60
-            secondes = wait_secs % 60
-            if minutes > 0:
-                duree_msg = f"{minutes} min {secondes:02d} s"
-            else:
-                duree_msg = f"{secondes} secondes"
-            app.logger.warning(f"[rate-limit] Tentative bloquée depuis {ip} ({wait_secs}s restantes).")
+        attente = limiteur_connexion.attente(ip, compte)
+        if attente:
+            app.logger.warning(f"[rate-limit] Tentative bloquée depuis {ip} ({attente}s restantes).")
             return render_template(
                 'login.html',
-                error=f"Trop de tentatives échouées. Réessayez dans {duree_msg}."
-            )
+                error=f"Trop de tentatives échouées. Réessayez dans {_format_duree(attente)}."
+            ), 429
 
         # ── Vérification des identifiants ──────────────────────────────────
-        username = request.form.get('username', '')
-        password = request.form.get('password', '')
         user_row = db.get_user(username)
+        mdp_ok = check_password_hash(user_row["password_hash"] if user_row else _HASH_FACTICE, password)
 
-        if user_row and user_row.get("actif", 1) and check_password_hash(user_row["password_hash"], password):
-            # Succès → réinitialiser le compteur
-            _reset_attempts(ip)
+        if user_row and user_row.get("actif", 1) and mdp_ok:
+            # Succès → effacer les échecs de ce compte depuis cette IP
+            limiteur_connexion.succes(ip, compte)
             user = User(user_row)
             session.clear()   # rien ne subsiste de la session précédente (site choisi…)
             login_user(user)
@@ -1782,28 +1732,17 @@ def login():
             return redirect(url_for('index'))
         else:
             # Échec → incrémenter le compteur
-            just_locked, lockout_secs = _record_failed_attempt(ip)
-            if just_locked:
-                minutes = lockout_secs // 60
-                secondes = lockout_secs % 60
-                if minutes > 0:
-                    duree_msg = f"{minutes} min {secondes:02d} s"
-                else:
-                    duree_msg = f"{secondes} secondes"
+            blocage, restantes = limiteur_connexion.echec(ip, compte)
+            if blocage:
+                app.logger.warning(f"[rate-limit] Blocage de {blocage}s (IP {ip}, compte {compte!r}).")
                 return render_template(
                     'login.html',
-                    error=f"Trop de tentatives échouées. Compte temporairement bloqué pour {duree_msg}."
-                )
-
-            data = _login_attempts.get(ip, {})
-            restantes = MAX_LOGIN_ATTEMPTS - data.get("count", 0)
-            restantes = max(0, restantes)
-            if restantes > 0:
-                return render_template(
-                    'login.html',
-                    error=f"Identifiants incorrects ou compte désactivé. ({restantes} tentative{'s' if restantes > 1 else ''} restante{'s' if restantes > 1 else ''})"
-                )
-            return render_template('login.html', error="Identifiants incorrects ou compte désactivé.")
+                    error=f"Trop de tentatives échouées. Réessayez dans {_format_duree(blocage)}."
+                ), 429
+            return render_template(
+                'login.html',
+                error=f"Identifiants incorrects ou compte désactivé. ({restantes} tentative{'s' if restantes > 1 else ''} restante{'s' if restantes > 1 else ''})"
+            )
 
     return render_template('login.html')
 
@@ -1822,50 +1761,53 @@ def logout():
 
 @app.route('/mot-de-passe-oublie', methods=['GET', 'POST'])
 def forgot_password():
-    """Formulaire 'Mot de passe oublié' — envoie un lien de réinitialisation."""
+    """
+    Mot de passe oublié.
+    - E-mails actifs : envoie un lien de réinitialisation.
+    - E-mails désactivés : transmet une demande aux administrateurs, et le dit.
+    La réponse est identique que le compte existe ou non.
+    """
     if current_user.is_authenticated:
         return redirect(url_for('index'))
 
+    contexte = dict(email_actif=EMAIL_ENABLED)
     if request.method == 'POST':
-        # ── Rate limiting ─────────────────────────────────────────────────────
-        # Réutilise le mécanisme du login : MAX_LOGIN_ATTEMPTS requêtes par
-        # LOGIN_WINDOW secondes par IP. Protège contre le spam SMTP et
-        # l'énumération de comptes par timing.
         ip = _get_client_ip()
-        _purge_old_entries()
-        blocked, wait_secs = _is_rate_limited(ip)
-        if blocked:
-            minutes  = wait_secs // 60
-            secondes = wait_secs % 60
-            duree_msg = f"{minutes} min {secondes:02d} s" if minutes > 0 else f"{secondes} secondes"
-            return render_template(
-                'forgot_password.html',
-                error=f"Trop de demandes. Réessayez dans {duree_msg}."
-            )
-        _record_failed_attempt(ip)
-
         username = request.form.get('username', '').strip()
+        compte   = username.lower()[:100]
+        attente  = limiteur_mdp_oublie.attente(ip, compte)
+        if attente:
+            return render_template('forgot_password.html', **contexte,
+                                   error=f"Trop de demandes. Réessayez dans {_format_duree(attente)}."), 429
+        limiteur_mdp_oublie.echec(ip, compte)
+
         user_row = db.get_user(username)
+        compte_actif = bool(user_row and user_row.get('actif', 1))
 
-        # On répond toujours la même chose pour ne pas révéler si un compte existe
-        success_msg = ("Si cet identifiant correspond à un compte actif avec une adresse e-mail, "
-                       "un lien de réinitialisation vient d'être envoyé.")
+        if EMAIL_ENABLED:
+            success_msg = ("Si cet identifiant correspond à un compte actif avec une adresse e-mail, "
+                           "un lien de réinitialisation va vous être envoyé.")
+            if compte_actif and user_row.get('email'):
+                token = db.create_reset_token(username)
+                # APP_BASE_URL et non l'en-tête Host, qu'un tiers peut falsifier.
+                sent = send_password_reset(
+                    username=username,
+                    nom_complet=user_row.get('nom_complet') or username,
+                    email=user_row['email'],
+                    reset_url=APP_BASE_URL + url_for('reset_password', token=token),
+                )
+                if not sent:
+                    app.logger.error(f"forgot_password: échec envoi e-mail pour {username}")
+        else:
+            success_msg = ("Aucun e-mail n'est envoyé. Si cet identifiant correspond à un compte actif, "
+                           "votre demande a été transmise à un administrateur, qui vous donnera "
+                           "un mot de passe temporaire.")
+            if compte_actif:
+                db.create_pwd_request(username, "Mot de passe oublié (page de connexion)")
 
-        if user_row and user_row.get('actif', 1) and user_row.get('email'):
-            token = db.create_reset_token(username)
-            reset_url = url_for('reset_password', token=token, _external=True)
-            sent = send_password_reset(
-                username=username,
-                nom_complet=user_row.get('nom_complet') or username,
-                email=user_row['email'],
-                reset_url=reset_url,
-            )
-            if not sent:
-                app.logger.error(f"forgot_password: échec envoi e-mail pour {username}")
+        return render_template('forgot_password.html', **contexte, success=success_msg)
 
-        return render_template('forgot_password.html', success=success_msg)
-
-    return render_template('forgot_password.html')
+    return render_template('forgot_password.html', **contexte)
 
 
 @app.route('/reinitialiser/<token>', methods=['GET', 'POST'])
@@ -2182,7 +2124,7 @@ def index():
 @login_required
 def detail(nom_salle):
     if not db.salle_exists(nom_salle):
-        return "Salle introuvable", 404
+        abort(404)
 
     etat        = get_salle_status(nom_salle)
     infos       = get_infos_salle(nom_salle)
@@ -2249,7 +2191,7 @@ def reserver(nom_salle):
         abort(403)
 
     if not db.salle_exists(nom_salle):
-        return "Salle introuvable", 404
+        abort(404)
 
     infos = get_infos_salle(nom_salle)
 
@@ -2744,7 +2686,7 @@ def admin_traiter_pwd_request(req_id):
     if action == 'approuver':
         if len(new_password) < 8:
             flash("❌ Le nouveau mot de passe doit faire au moins 8 caractères.", "danger")
-            return redirect(url_for('admin_dashboard') + '#tabUtilisateurs')
+            return redirect(url_for('admin_dashboard') + '#utilisateurs')
         ok = db.process_pwd_request(req_id, 'approuvee', current_user.id, new_password)
         if ok:
             flash("✅ Demande approuvée et mot de passe mis à jour.", "success")
@@ -2758,7 +2700,7 @@ def admin_traiter_pwd_request(req_id):
         else:
             flash("❌ Demande introuvable.", "danger")
 
-    return redirect(url_for('admin_dashboard') + '#tabUtilisateurs')
+    return redirect(url_for('admin_dashboard') + '#utilisateurs')
 
 @app.route('/admin/supprimer_signalement/<nom_salle>/<int:report_id>', methods=['POST'])
 @login_required
@@ -3542,7 +3484,7 @@ def admin_reset_user_password(username):
     user_row = db.get_user(username)
     if not user_row:
         flash("❌ Utilisateur introuvable.", "danger")
-        return redirect(url_for('admin_dashboard') + '#tabUtilisateurs')
+        return redirect(url_for('admin_dashboard') + '#utilisateurs')
 
     # Générer un mot de passe temporaire lisible (12 caractères)
     alphabet = string.ascii_letters + string.digits
@@ -3551,7 +3493,7 @@ def admin_reset_user_password(username):
     ok = db.admin_reset_password(username, temp_pwd, force_change=True)
     if not ok:
         flash("❌ Erreur lors de la réinitialisation.", "danger")
-        return redirect(url_for('admin_dashboard') + '#tabUtilisateurs')
+        return redirect(url_for('admin_dashboard') + '#utilisateurs')
 
     # Notification in-app
     db.create_notification(
@@ -3563,10 +3505,10 @@ def admin_reset_user_password(username):
     )
 
     # Notification par e-mail si l'utilisateur a une adresse
-    email = user_row.get('email', '').strip()
+    email = (user_row.get('email') or '').strip()
     email_envoye = False
-    if email and '@' in email:
-        login_url = url_for('login', _external=True)
+    if EMAIL_ENABLED and email and '@' in email:
+        login_url = APP_BASE_URL + url_for('login')
         email_envoye = send_password_changed_by_admin(
             username=username,
             nom_complet=user_row.get('nom_complet') or username,
@@ -3579,14 +3521,13 @@ def admin_reset_user_password(username):
         flash(f"✅ Mot de passe réinitialisé pour {username}. "
               f"Un e-mail de notification a été envoyé à {email}.", "success")
     else:
-        # Afficher le mot de passe temporaire dans le flash si pas d'e-mail
-        flash(f"✅ Mot de passe temporaire pour {username} : "
-              f"<code class='fw-bold'>{temp_pwd}</code>. "
-              f"L'utilisateur devra le changer à sa prochaine connexion. "
-              f"{'(Pas d\'e-mail configuré — notifiez-le manuellement.)' if not email else '(Échec de l\'envoi e-mail — notifiez-le manuellement.)'}",
+        # Aucun e-mail n'est parti : l'admin doit transmettre le mot de passe lui-même.
+        flash(f"✅ Mot de passe temporaire pour {username} : {temp_pwd} — "
+              f"notez-le, il ne sera plus affiché. Aucun e-mail n'a été envoyé : "
+              f"transmettez-le vous-même. Il devra être changé à la prochaine connexion.",
               "warning")
 
-    return redirect(url_for('admin_dashboard') + '#tabUtilisateurs')
+    return redirect(url_for('admin_dashboard') + '#utilisateurs')
 
 
 # =========================================================
@@ -3843,34 +3784,34 @@ def admin_envoyer_annonce():
 
     if not sujet:
         flash("❌ Le sujet est obligatoire.", "danger")
-        return redirect(url_for('admin_dashboard') + '#tabAnnonces')
+        return redirect(url_for('admin_dashboard') + '#annonces')
     if not corps:
         flash("❌ Le corps du message est obligatoire.", "danger")
-        return redirect(url_for('admin_dashboard') + '#tabAnnonces')
+        return redirect(url_for('admin_dashboard') + '#annonces')
 
     # Construction de cible_value selon le type
     cible_value = None
     if cible_type == 'promotions':
         if not promos_sel:
             flash("❌ Veuillez sélectionner au moins une promotion.", "danger")
-            return redirect(url_for('admin_dashboard') + '#tabAnnonces')
+            return redirect(url_for('admin_dashboard') + '#annonces')
         cible_value = ','.join(promos_sel)
     elif cible_type == 'promotion':
         cible_value = request.form.get('promo_unique', '').strip()
         if not cible_value:
             flash("❌ Veuillez choisir une promotion.", "danger")
-            return redirect(url_for('admin_dashboard') + '#tabAnnonces')
+            return redirect(url_for('admin_dashboard') + '#annonces')
     elif cible_type == 'utilisateurs':
         if not users_sel:
             flash("❌ Veuillez saisir au moins un identifiant utilisateur.", "danger")
-            return redirect(url_for('admin_dashboard') + '#tabAnnonces')
+            return redirect(url_for('admin_dashboard') + '#annonces')
         cible_value = ','.join(u.strip() for u in users_sel.split(',') if u.strip())
 
     # Récupération des destinataires
     destinataires = db.get_users_by_cible(cible_type, cible_value)
     if not destinataires:
         flash("⚠️ Aucun utilisateur actif trouvé pour cette cible.", "warning")
-        return redirect(url_for('admin_dashboard') + '#tabAnnonces')
+        return redirect(url_for('admin_dashboard') + '#annonces')
 
     # Conversion du corps texte brut → HTML (sauts de ligne → <br/><p>)
     import html as html_module
@@ -3884,18 +3825,20 @@ def admin_envoyer_annonce():
     admin_row = db.get_user(current_user.id) or {}
     expediteur_nom = admin_row.get('nom_complet') or current_user.id
 
-    try:
-        resultats = send_annonce(
-            sujet=sujet,
-            corps_html=corps_html,
-            corps_texte=corps,
-            destinataires=destinataires,
-            expediteur_nom=expediteur_nom,
-        )
-    except Exception as e:
-        app.logger.error(f"Erreur envoi annonce : {e}")
-        flash(f"❌ Erreur lors de l'envoi : {e}", "danger")
-        return redirect(url_for('admin_dashboard') + '#tabAnnonces')
+    resultats = {'envoyes': 0, 'echecs': 0, 'sans_email': 0}
+    if EMAIL_ENABLED:
+        try:
+            resultats = send_annonce(
+                sujet=sujet,
+                corps_html=corps_html,
+                corps_texte=corps,
+                destinataires=destinataires,
+                expediteur_nom=expediteur_nom,
+            )
+        except Exception as e:
+            app.logger.error(f"Erreur envoi annonce : {e}")
+            flash(f"❌ Erreur lors de l'envoi : {e}", "danger")
+            return redirect(url_for('admin_dashboard') + '#annonces')
 
     # Sauvegarde dans l'historique
     statut_db = 'erreur' if resultats['echecs'] > 0 and resultats['envoyes'] == 0 else 'envoyee'
@@ -3904,7 +3847,7 @@ def admin_envoyer_annonce():
         corps=corps,
         cible_type=cible_type,
         cible_value=cible_value,
-        nb_destinataires=resultats['envoyes'],
+        nb_destinataires=resultats['envoyes'] if EMAIL_ENABLED else len(destinataires),
         envoye_par=current_user.id,
         statut=statut_db,
     )
@@ -3920,6 +3863,11 @@ def admin_envoyer_annonce():
         )
     # ──────────────────────────────────────────────────────────────────────
 
+    if not EMAIL_ENABLED:
+        flash(f"✅ Annonce publiée dans les notifications de {len(destinataires)} utilisateur(s). "
+              "Aucun e-mail n'a été envoyé (e-mails désactivés).", 'success')
+        return redirect(url_for('admin_dashboard') + '#annonces')
+
     msg_parts = [f"✅ Annonce envoyée à {resultats['envoyes']} destinataire(s)."]
     if resultats['echecs']:
         msg_parts.append(f"⚠️ {resultats['echecs']} échec(s) d'envoi.")
@@ -3927,7 +3875,7 @@ def admin_envoyer_annonce():
         msg_parts.append(f"ℹ️ {resultats['sans_email']} utilisateur(s) sans adresse e-mail ignoré(s).")
     flash(' '.join(msg_parts), 'success' if resultats['envoyes'] > 0 else 'warning')
 
-    return redirect(url_for('admin_dashboard') + '#tabAnnonces')
+    return redirect(url_for('admin_dashboard') + '#annonces')
 
 
 # =========================================================

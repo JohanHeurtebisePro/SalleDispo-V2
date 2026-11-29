@@ -1477,7 +1477,9 @@ def process_pwd_request(request_id: int, statut: str, traite_par: str, new_passw
     """Approuve ou refuse une demande. Si approuvée, met à jour le mot de passe."""
     now = datetime.now().isoformat()
     with get_conn() as conn:
-        row = conn.execute("SELECT username FROM pwd_requests WHERE id = ?", (request_id,)).fetchone()
+        row = conn.execute(
+            "SELECT username FROM pwd_requests WHERE id = ? AND statut = 'en_attente'", (request_id,)
+        ).fetchone()
         if not row:
             return False
         conn.execute(
@@ -1486,7 +1488,8 @@ def process_pwd_request(request_id: int, statut: str, traite_par: str, new_passw
         )
         if statut == "approuvee" and new_password:
             conn.execute(
-                "UPDATE users SET password_hash = ? WHERE username = ?",
+                # Mot de passe choisi par un tiers : à changer à la première connexion.
+                "UPDATE users SET password_hash = ?, must_change_password = 1 WHERE username = ?",
                 (generate_password_hash(new_password), row["username"])
             )
     return True

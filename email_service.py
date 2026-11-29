@@ -99,7 +99,7 @@ def _send_mail(to_addresses: list[str], subject: str, html_body: str, text_body:
 
     if not EMAIL_ENABLED:
         logger.info(f"email_service: désactivé (EMAIL_ENABLED=false). Destinataires: {recipients}")
-        return True  # Silencieux en dev
+        return False  # rien n'est parti : ne jamais l'annoncer comme envoyé
 
     smtp_from = _sanitize_email(SMTP_FROM)
 

@@ -39,8 +39,17 @@ from email_service import send_reservation_confirmation, send_annonce, send_pass
 
 app = Flask(__name__)
 
-app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'cle_par_defaut_dev_a_changer_en_prod')
-DEBUG_MODE = os.getenv('FLASK_DEBUG', 'false').lower() == 'true'
+# Refuse de démarrer si la clé est absente (RuntimeError explicite).
+app.secret_key = config.get_secret_key()
+
+# COOKIE_SECURE=false uniquement pour un test local en HTTP, sans Tailscale Serve.
+COOKIE_SECURE = config.env_bool("COOKIE_SECURE", True)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=COOKIE_SECURE,
+    MAX_CONTENT_LENGTH=32 * 1024 * 1024,   # plafond d'un envoi (plusieurs photos de 5 Mo)
+)
 
 
 # =========================================================
@@ -4012,4 +4021,5 @@ def tv_mode_site(site_id):
 
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5001, debug=DEBUG_MODE)
+    # Serveur de développement ; en usage normal : serveur.py (waitress).
+    app.run(host='127.0.0.1', port=config.env_int("PORT", 5001), debug=False)
